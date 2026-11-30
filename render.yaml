@@ -1,11 +1,12 @@
 # Render Blueprint for CV Studio.
 #
-# Deploy: push this repo to GitHub, then in Render choose
-# "New → Blueprint" and point it at the repo. Render reads this file and
-# prompts for each sync:false value once.
+# Render has no separate upload: it reads this file from the repo's default
+# branch. In the Render dashboard choose "New → Blueprint", connect GitHub and
+# pick this repository; Render then prompts for each sync:false value once.
 #
 # The database is Neon, not Render Postgres: the free Render Postgres expires
-# after 30 days, and this app stores PDFs as bytea, which needs a durable DB.
+# after 30 days. Postgres holds the career memory, document metadata and R2
+# object keys; the PDF bytes themselves live in the private bucket.
 #
 # Deliberately no healthCheckPath. Render probes an HTTP health path every few
 # seconds, and /api/health runs `select 1`, which would keep Neon's free
@@ -49,3 +50,10 @@ services:
       # One pdflatex compile at a time fits the 512 MB free instance.
       - key: LATEX_MAX_CONCURRENCY
         value: "1"
+
+# Not declared above, on purpose:
+# - SMTP_*: Render Free blocks outbound SMTP on 25/465/587, so sign-in links
+#   fall back to the service log. Add SMTP_* here or in the dashboard if you
+#   move to a provider on port 2525.
+# - R2_ENDPOINT: only needed for an EU-jurisdiction bucket, then set
+#   https://<account>.eu.r2.cloudflarestorage.com in the dashboard.

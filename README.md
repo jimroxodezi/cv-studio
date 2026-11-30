@@ -87,7 +87,8 @@ so Render's ephemeral filesystem and spin-down are fine.
 ### 1. Create Neon and R2
 
 Create a Neon project in the region that matches your Render region (Virginia ↔
-AWS `us-east-1`, Oregon ↔ `us-west-2`, Frankfurt ↔ `eu-central-1`). Copy the
+AWS `us-east-1`, Ohio ↔ `us-east-2`, Oregon ↔ `us-west-2`, Frankfurt ↔
+`eu-central-1`). Copy the
 **pooled** connection string (the host containing `-pooler`) and keep
 `?sslmode=require`. The app already sets `prepare: false`, which is what
 PgBouncer needs.

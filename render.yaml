@@ -16,7 +16,7 @@ services:
     name: cv-studio
     runtime: docker
     plan: free
-    region: virginia
+    region: ohio
     autoDeploy: true
     envVars:
       # PORT is left alone: Render injects its own (10000 by default) and the

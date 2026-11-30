@@ -48,6 +48,8 @@ src/lib/latex/letter.ts  cover letter -> LaTeX body
 src/lib/latex/compile.ts pdflatex in a temp dir; preamble.tex or letter-preamble.tex
 src/lib/ai/              provider client, prompts, import, tailor, cover letter
 src/lib/snapshots.ts     snapshot, prune, restore, repoint variants
+src/lib/documents.ts     create a document row: upload the PDF, then insert
+src/lib/r2.ts            R2 put/get/delete for PDFs; keys live in documents.pdf_key
 latex/vendor/            style files and the CV typeface for the pruned image
 drizzle/                 migrations; the container applies them on start
 ```
@@ -73,6 +75,12 @@ drizzle/                 migrations; the container applies them on start
   foot of a page, and an entry must never break between its title and its first
   bullet. Keep the fixed room in `\cvsectionroom` / `\cventryroom` ahead of the
   heading, and never put `\newpage` in generated content.
+- **PDF bytes live in R2, never in Postgres.** `documents.pdf_key` points at an
+  object in a private bucket; `documents.latex` and `documents.ats_text` stay in
+  the database. New documents go through `createDocument` (upload first, insert
+  second, clean up on failure); a rebuild writes a fresh object and deletes the
+  old one; deleting a job must remove its objects after the row cascade. A
+  `pg_dump` is therefore not a full backup — the bucket needs its own copy.
 - **A generated CV is edited by prompt, never by editing LaTeX by hand.** Each build
   stores its structured source in `documents.meta.document`. An edit runs through
   `applyCvEdit`, which pins every entry's heading, employer, location and dates from
@@ -94,6 +102,11 @@ drizzle/                 migrations; the container applies them on start
   `repointVariants` so variants never point at ids that no longer exist.
 
 ## Deploying
+
+Two supported homes: the host (Docker Compose + Tailscale Funnel) and a cloud
+free tier (Render + Neon). `render.yaml` is the cloud blueprint; the README
+section "Move it to Render + Neon" covers the Neon dump/restore, the blocked
+SMTP ports on free Render, and why no HTTP health check is configured.
 
 The host publishes port 3000 through Tailscale Funnel; there is no domain and no
 port-forwarding. After `docker compose up -d --build`, check:

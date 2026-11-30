@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { documents } from "@/lib/db/schema";
+import { getPdf } from "@/lib/r2";
 import { error, handleError } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -43,7 +44,16 @@ export async function GET(request: NextRequest, { params }: Params) {
       });
     }
 
-    return new Response(new Uint8Array(document.pdf), {
+    let pdf;
+    try {
+      pdf = await getPdf(document.pdfKey);
+    } catch (err) {
+      console.error("[r2] could not read a PDF:", err);
+      return error("The PDF could not be loaded from storage.", 502);
+    }
+    if (!pdf) return error("That PDF is no longer available.", 404);
+
+    return new Response(pdf.body, {
       headers: {
         "content-type": "application/pdf",
         "content-disposition": `${download ? "attachment" : "inline"}; filename="${safeName}.pdf"`,

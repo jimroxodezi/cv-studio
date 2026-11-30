@@ -1,7 +1,14 @@
 import type { Identity, ProfileEntry, ProfileGroup } from "@/lib/profile";
 
+/**
+ * A render-time entry. The career memory stores entries flat (jobs, degrees,
+ * projects, awards side by side); an entry may carry `projects` that belong to
+ * it and are printed nested beneath it instead of as separate rows.
+ */
+export type CvEntry = ProfileEntry & { projects?: ProfileEntry[] };
+
 export type CvSection =
-  | { id: string; title: string; kind: "entries"; entries: ProfileEntry[] }
+  | { id: string; title: string; kind: "entries"; entries: CvEntry[] }
   | { id: string; title: string; kind: "groups"; groups: ProfileGroup[] }
   | { id: string; title: string; kind: "text"; text: string };
 
@@ -73,9 +80,10 @@ function prettyUrl(value: string): string {
 }
 
 function header(identity: Identity, headline: string): string {
-  // One labelled line under the name: "Email: …, Website: …, Phone: …".
-  // Labels make a recruiter's eye skip straight to the field it wants, and
-  // every field is optional, so the line matches whatever the memory holds.
+  // One labelled line under the name: "Email: … | Website: … | Phone: …".
+  // Labels make a recruiter's eye skip straight to the field it wants, the pipe
+  // separates them at a glance, and every field is optional, so the line matches
+  // whatever the memory holds.
   const details: string[] = [];
   const field = (label: string, value: string) => `\\cvfield{${label}}{${value}}`;
   if (identity.email) details.push(field("Email", link(`mailto:${identity.email}`, identity.email)));
@@ -87,14 +95,14 @@ function header(identity: Identity, headline: string): string {
   if (identity.x) details.push(field("X", link(identity.x, prettyUrl(identity.x))));
 
   // Typography lives in the preamble; the renderer only supplies the parts.
-  return `\\cvheader{${escapeLatex(identity.fullName)}}{${escapeLatex(headline.trim())}}{${details.join(", ")}}{}`;
+  return `\\cvheader{${escapeLatex(identity.fullName)}}{${escapeLatex(headline.trim())}}{${details.join(" | ")}}{}`;
 }
 
 function section(title: string, body: string): string {
   return `\\cvsection{${escapeLatex(title)}}\n${body}`.trimEnd();
 }
 
-function entryBody(entry: ProfileEntry): string {
+function entryBody(entry: CvEntry): string {
   const dates = dateRange(entry.start, entry.end, entry.current);
   const subheading = [
     escapeLatex(capitaliseName(entry.subheading)),
@@ -108,8 +116,30 @@ function entryBody(entry: ProfileEntry): string {
     .join("\n");
   const bulletBlock = bullets ? `  \\begin{subitems}\n${bullets}\n  \\end{subitems}` : "";
 
+  const projects = (entry.projects ?? []).filter((project) => project.heading.trim());
+  const projectBlock = projects.length
+    ? `  \\begin{projectlist}\n${projects.map(projectBody).join("\n")}\n  \\end{projectlist}`
+    : "";
+
   return [
     `  \\cventry{${escapeLatex(capitaliseName(entry.heading))}}{${subheading}}{${escapeLatex(entry.location)}}{${escapeLatex(dates)}}`,
+    bulletBlock,
+    projectBlock,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function projectBody(project: ProfileEntry): string {
+  const dates = dateRange(project.start, project.end, project.current);
+  const bullets = project.bullets
+    .filter((bullet) => bullet.text.trim())
+    .map((bullet) => `      \\item ${escapeLatex(bullet.text)}`)
+    .join("\n");
+  const bulletBlock = bullets ? `    \\begin{subitems}\n${bullets}\n    \\end{subitems}` : "";
+
+  return [
+    `    \\cvsubproject{${escapeLatex(capitaliseName(project.heading))}}{${escapeLatex(dates)}}`,
     bulletBlock,
   ]
     .filter(Boolean)

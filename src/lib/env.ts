@@ -32,6 +32,22 @@ export const env = {
   get appUrl() {
     return optional("APP_URL", "http://localhost:3000").replace(/\/$/, "");
   },
+  get r2AccountId() {
+    return required("R2_ACCOUNT_ID");
+  },
+  get r2AccessKeyId() {
+    return required("R2_ACCESS_KEY_ID");
+  },
+  get r2SecretAccessKey() {
+    return required("R2_SECRET_ACCESS_KEY");
+  },
+  get r2Bucket() {
+    return required("R2_BUCKET");
+  },
+  /** EU-jurisdiction and custom R2 endpoints. Empty means the default S3 host. */
+  get r2Endpoint() {
+    return optional("R2_ENDPOINT").replace(/\/$/, "");
+  },
   get adminEmail() {
     return optional("ADMIN_EMAIL").toLowerCase();
   },

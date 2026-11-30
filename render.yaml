@@ -1,0 +1,51 @@
+# Render Blueprint for CV Studio.
+#
+# Deploy: push this repo to GitHub, then in Render choose
+# "New → Blueprint" and point it at the repo. Render reads this file and
+# prompts for each sync:false value once.
+#
+# The database is Neon, not Render Postgres: the free Render Postgres expires
+# after 30 days, and this app stores PDFs as bytea, which needs a durable DB.
+#
+# Deliberately no healthCheckPath. Render probes an HTTP health path every few
+# seconds, and /api/health runs `select 1`, which would keep Neon's free
+# compute permanently awake (100 CU-hours/month would run out). Render's
+# default TCP check is enough, and /api/health is still there for humans.
+services:
+  - type: web
+    name: cv-studio
+    runtime: docker
+    plan: free
+    region: virginia
+    autoDeploy: true
+    envVars:
+      # PORT is left alone: Render injects its own (10000 by default) and the
+      # Next standalone server binds to it. The Dockerfile's PORT=3000 is the
+      # local/Compose default.
+      - key: DATABASE_URL
+        sync: false
+      # Reuse AUTH_SECRET and ENCRYPTION_KEY from the machine you are moving
+      # away from. A new ENCRYPTION_KEY cannot decrypt the AI keys already
+      # stored in the database; a new AUTH_SECRET invalidates sessions.
+      - key: AUTH_SECRET
+        sync: false
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      # Private R2 bucket for PDFs; see the README's R2 section.
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
+      - key: ALLOW_OPEN_SIGNUP
+        value: "false"
+      # One pdflatex compile at a time fits the 512 MB free instance.
+      - key: LATEX_MAX_CONCURRENCY
+        value: "1"

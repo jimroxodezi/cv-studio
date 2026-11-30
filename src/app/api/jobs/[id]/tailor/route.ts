@@ -4,12 +4,12 @@ import { z } from "zod";
 import { assertSameOrigin, error, handleError, json, readJson } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { documents, jobs, variants } from "@/lib/db/schema";
+import { jobs, variants } from "@/lib/db/schema";
+import { createDocument } from "@/lib/documents";
 import { ensureProfile, getOwnedJob, getOwnedVariant } from "@/lib/guards";
 import { buildTailoredDocument, defaultEntryIds, defaultSectionIds, variantToData } from "@/lib/cv-document";
-import { renderBody } from "@/lib/latex/render";
-import { compileCv } from "@/lib/latex/compile";
 import { atsWarnings } from "@/lib/truthfulness";
+import { fitToTarget } from "@/lib/fit";
 import { tailorCv } from "@/lib/ai/tailor";
 
 export const maxDuration = 300;
@@ -79,35 +79,37 @@ export async function POST(request: NextRequest, { params }: Params) {
     });
 
     const doc = buildTailoredDocument(profile, variantToData(variant), tailored.result);
-    const compiled = await compileCv(renderBody(doc));
+    const fit = await fitToTarget({
+      user,
+      profile,
+      document: doc,
+      pageTarget: variant.options.pageTarget,
+      enforceTarget: true,
+    });
     const warnings = [
       ...tailored.warnings,
-      ...compiled.warnings,
-      ...atsWarnings(compiled.pageCount, compiled.atsText, variant.options.pageTarget),
+      ...fit.trimWarnings,
+      ...fit.compiled.warnings,
+      ...atsWarnings(fit.compiled.pageCount, fit.compiled.atsText, variant.options.pageTarget),
     ];
 
-    const [document] = await getDb()
-      .insert(documents)
-      .values({
-        userId: user.id,
-        jobId: job.id,
-        variantId: variant.id,
-        kind: "tailored",
-        label: `${job.company || "Application"} — ${job.role || "tailored CV"}`,
-        latex: compiled.latex,
-        pdf: compiled.pdf,
-        pageCount: compiled.pageCount,
-        atsText: compiled.atsText,
-        warnings,
-        meta: {
-          track: tailored.result.analysis.track,
-          model: tailored.model,
-          target: variant.options.pageTarget,
-          // The structured source is what prompt edits operate on.
-          document: doc,
-        },
-      })
-      .returning({ id: documents.id });
+    const documentId = await createDocument(user.id, fit.compiled.pdf, {
+      jobId: job.id,
+      variantId: variant.id,
+      kind: "tailored",
+      label: `${job.company || "Application"} — ${job.role || "tailored CV"}`,
+      latex: fit.compiled.latex,
+      pageCount: fit.compiled.pageCount,
+      atsText: fit.compiled.atsText,
+      warnings,
+      meta: {
+        track: tailored.result.analysis.track,
+        model: tailored.model,
+        target: variant.options.pageTarget,
+        // The structured source is what prompt edits operate on.
+        document: fit.document,
+      },
+    });
 
     await getDb()
       .update(jobs)
@@ -122,8 +124,8 @@ export async function POST(request: NextRequest, { params }: Params) {
       .where(eq(jobs.id, job.id));
 
     return json({
-      documentId: document.id,
-      pageCount: compiled.pageCount,
+      documentId,
+      pageCount: fit.compiled.pageCount,
       warnings,
       analysis: tailored.result.analysis,
       keywordCoverage: tailored.result.keywordCoverage,

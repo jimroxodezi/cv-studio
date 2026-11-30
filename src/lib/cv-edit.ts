@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { entrySchema, groupSchema, identitySchema, type ProfileData } from "@/lib/profile";
+import {
+  entrySchema,
+  groupSchema,
+  identitySchema,
+  type ProfileData,
+  type ProfileEntry,
+} from "@/lib/profile";
 import type { CvDocument, CvSection } from "@/lib/latex/render";
 
 /**
@@ -10,6 +16,12 @@ import type { CvDocument, CvSection } from "@/lib/latex/render";
  * last answer. Documents built before this existed have no stored source and
  * are rebuilt from their job or variant once, then edited.
  */
+
+/** A render-time entry with the nested projects the renderer prints under it. */
+const cvEntrySchema = entrySchema.extend({
+  projects: z.array(entrySchema).max(20).default([]),
+});
+
 export const cvDocumentSchema = z.object({
   identity: identitySchema,
   summary: z.string().max(2000).default(""),
@@ -21,7 +33,7 @@ export const cvDocumentSchema = z.object({
           id: z.string().min(1).max(80),
           title: z.string().min(1).max(80),
           kind: z.literal("entries"),
-          entries: z.array(entrySchema).max(40),
+          entries: z.array(cvEntrySchema).max(40),
         }),
         z.object({
           id: z.string().min(1).max(80),
@@ -66,6 +78,17 @@ export const cvEditSchema = z.object({
             z.object({
               id: z.string().min(1).max(120),
               bullets: z.array(z.string().max(1200)).max(20).default([]),
+              // Nested projects (work done under this employer). Omitted means
+              // "leave them as they are"; present (even empty) is authoritative.
+              projects: z
+                .array(
+                  z.object({
+                    id: z.string().min(1).max(120),
+                    bullets: z.array(z.string().max(1200)).max(20).default([]),
+                  }),
+                )
+                .max(20)
+                .optional(),
             }),
           )
           .max(40)
@@ -108,6 +131,27 @@ function bulletTexts(values: string[]): string[] {
     .slice(0, 20);
 }
 
+/** Folds the model's project edits into the source projects. Identity fields
+ * (heading, employer, dates) stay pinned; only bullets may change, and a
+ * project the model omitted is dropped. */
+function mergeProjects(
+  source: ProfileEntry[],
+  incoming: Array<{ id: string; bullets: string[] }>,
+): ProfileEntry[] {
+  const byId = new Map(source.map((project) => [project.id, project]));
+  const merged: ProfileEntry[] = [];
+  for (const candidate of incoming) {
+    const project = byId.get(candidate.id);
+    if (!project) continue;
+    const bullets = bulletTexts(candidate.bullets).map((text, index) => ({
+      id: `${project.id}-e${index + 1}`,
+      text,
+    }));
+    merged.push({ ...project, bullets });
+  }
+  return merged;
+}
+
 /** Everything a reader can see, with regenerated bullet ids left out. */
 function textSignature(document: CvDocument): string {
   return JSON.stringify({
@@ -121,6 +165,10 @@ function textSignature(document: CvDocument): string {
           entries: section.entries.map((entry) => ({
             id: entry.id,
             bullets: entry.bullets.map((bullet) => bullet.text),
+            projects: (entry.projects ?? []).map((project) => ({
+              id: project.id,
+              bullets: project.bullets.map((bullet) => bullet.text),
+            })),
           })),
         };
       }
@@ -182,7 +230,13 @@ export function applyCvEdit(source: CvDocument, edit: CvEdit, profile: ProfileDa
           id: `${entry.id}-e${index + 1}`,
           text,
         }));
-        return [{ ...entry, bullets }];
+        // Omitted projects are pinned as-is; a present (even empty) list is
+        // authoritative, which is how a length edit drops or thins projects.
+        const projects =
+          candidate.projects == null
+            ? entry.projects ?? []
+            : mergeProjects(entry.projects ?? [], candidate.projects);
+        return [{ ...entry, bullets, projects }];
       });
       sections.push({ id: base.id, title, kind: "entries", entries });
       continue;
@@ -258,6 +312,9 @@ export function editedTexts(document: CvDocument): string[] {
     if (section.kind === "entries") {
       for (const entry of section.entries) {
         for (const bullet of entry.bullets) texts.push(bullet.text);
+        for (const project of entry.projects ?? []) {
+          for (const bullet of project.bullets) texts.push(bullet.text);
+        }
       }
     } else if (section.kind === "groups") {
       for (const group of section.groups) texts.push(group.label, ...group.items);

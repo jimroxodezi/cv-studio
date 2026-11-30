@@ -5,6 +5,8 @@ import { assertSameOrigin, error, handleError, json, readJson } from "@/lib/api"
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { documents } from "@/lib/db/schema";
+import { createDocument } from "@/lib/documents";
+import { deletePdf, newPdfKey, putPdf } from "@/lib/r2";
 import { ensureProfile, getOwnedJob } from "@/lib/guards";
 import { compileLetter } from "@/lib/latex/compile";
 import { renderCoverLetter } from "@/lib/latex/letter";
@@ -96,31 +98,26 @@ export async function POST(request: NextRequest, { params }: Params) {
 
     const warnings = [...new Set([...written.warnings, ...compiled.warnings])];
 
-    const [document] = await getDb()
-      .insert(documents)
-      .values({
-        userId: user.id,
-        jobId: job.id,
-        kind: "cover_letter",
-        label: label(job.company, job.role),
-        latex: compiled.latex,
-        pdf: compiled.pdf,
-        pageCount: compiled.pageCount,
-        atsText: compiled.atsText,
-        warnings,
-        meta: {
-          model: written.model,
-          repaired: written.repaired,
-          date,
-          company: job.company,
-          role: job.role,
-          letter: written.letter,
-        },
-      })
-      .returning({ id: documents.id });
+    const documentId = await createDocument(user.id, compiled.pdf, {
+      jobId: job.id,
+      kind: "cover_letter",
+      label: label(job.company, job.role),
+      latex: compiled.latex,
+      pageCount: compiled.pageCount,
+      atsText: compiled.atsText,
+      warnings,
+      meta: {
+        model: written.model,
+        repaired: written.repaired,
+        date,
+        company: job.company,
+        role: job.role,
+        letter: written.letter,
+      },
+    });
 
     return json({
-      documentId: document.id,
+      documentId,
       letter: written.letter,
       warnings,
       pageCount: compiled.pageCount,
@@ -180,17 +177,32 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     const compiled = await compileLetter(rendered);
     const warnings = [...new Set([...reviewCoverLetter(profile, letter), ...compiled.warnings])];
 
-    await getDb()
-      .update(documents)
-      .set({
-        latex: compiled.latex,
-        pdf: compiled.pdf,
-        pageCount: compiled.pageCount,
-        atsText: compiled.atsText,
-        warnings,
-        meta: { ...meta, letter },
-      })
-      .where(eq(documents.id, existing.id));
+    // A rebuild writes a fresh object, points the row at it, then removes the
+    // old one. If either the upload or the update fails, the previous PDF is
+    // still the one the row serves.
+    const nextKey = newPdfKey(user.id);
+    await putPdf(nextKey, compiled.pdf);
+    try {
+      await getDb()
+        .update(documents)
+        .set({
+          pdfKey: nextKey,
+          latex: compiled.latex,
+          pageCount: compiled.pageCount,
+          atsText: compiled.atsText,
+          warnings,
+          meta: { ...meta, letter },
+        })
+        .where(eq(documents.id, existing.id));
+    } catch (err) {
+      await deletePdf(nextKey).catch((cleanup) => {
+        console.error("[r2] could not remove an orphaned cover letter PDF:", cleanup);
+      });
+      throw err;
+    }
+    await deletePdf(existing.pdfKey).catch((err) => {
+      console.error("[r2] could not remove the previous cover letter PDF:", err);
+    });
 
     return json({
       documentId: existing.id,

@@ -5,13 +5,14 @@ import { assertSameOrigin, error, handleError, json, readJson, UserError } from 
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { documents, type DocumentRow } from "@/lib/db/schema";
+import { createDocument } from "@/lib/documents";
 import { ensureProfile, getOwnedJob, getOwnedVariant } from "@/lib/guards";
 import type { ProfileData } from "@/lib/profile";
 import { buildTailoredDocument, buildVariantDocument, variantToData } from "@/lib/cv-document";
 import { storedCvDocument } from "@/lib/cv-edit";
-import { renderBody, type CvDocument } from "@/lib/latex/render";
-import { compileCv } from "@/lib/latex/compile";
+import type { CvDocument } from "@/lib/latex/render";
 import { atsWarnings } from "@/lib/truthfulness";
+import { fitToTarget, isLengthInstruction } from "@/lib/fit";
 import { editCv } from "@/lib/ai/edit";
 
 export const maxDuration = 300;
@@ -104,47 +105,50 @@ export async function POST(request: NextRequest, { params }: Params) {
       });
     }
 
-    const compiled = await compileCv(renderBody(edited.document));
+    const fit = await fitToTarget({
+      user,
+      profile,
+      document: edited.document,
+      pageTarget,
+      enforceTarget: isLengthInstruction(body.instruction),
+    });
     const warnings = [
       ...new Set([
         ...edited.warnings,
-        ...compiled.warnings,
-        ...atsWarnings(compiled.pageCount, compiled.atsText, pageTarget),
+        ...fit.trimWarnings,
+        ...fit.compiled.warnings,
+        ...atsWarnings(fit.compiled.pageCount, fit.compiled.atsText, pageTarget),
       ]),
     ];
+    const changes = [...edited.changes, ...fit.trimChanges].slice(0, 12);
 
-    const [created] = await getDb()
-      .insert(documents)
-      .values({
-        userId: user.id,
-        jobId: source.jobId,
-        variantId: source.variantId,
-        kind: source.kind,
-        label: source.label,
-        latex: compiled.latex,
-        pdf: compiled.pdf,
-        pageCount: compiled.pageCount,
-        atsText: compiled.atsText,
-        warnings,
-        meta: {
-          ...meta,
-          document: edited.document,
-          editedFrom: source.id,
-          edit: { instruction: body.instruction, changes: edited.changes },
-          model: edited.model,
-          target: pageTarget,
-        },
-      })
-      .returning({ id: documents.id });
+    const documentId = await createDocument(user.id, fit.compiled.pdf, {
+      jobId: source.jobId,
+      variantId: source.variantId,
+      kind: source.kind,
+      label: source.label,
+      latex: fit.compiled.latex,
+      pageCount: fit.compiled.pageCount,
+      atsText: fit.compiled.atsText,
+      warnings,
+      meta: {
+        ...meta,
+        document: fit.document,
+        editedFrom: source.id,
+        edit: { instruction: body.instruction, changes },
+        model: edited.model,
+        target: pageTarget,
+      },
+    });
 
     return json({
-      documentId: created.id,
-      pageCount: compiled.pageCount,
+      documentId,
+      pageCount: fit.compiled.pageCount,
       warnings,
-      changes: edited.changes,
+      changes,
       notes: edited.notes,
       model: edited.model,
-      atsPreview: compiled.atsText.slice(0, 2000),
+      atsPreview: fit.compiled.atsText.slice(0, 2000),
     });
   } catch (err) {
     return handleError(err);

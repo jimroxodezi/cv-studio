@@ -21,9 +21,9 @@ Writing rules:
 - Start every employer, institution, and product name with a capital letter, even when
   the memory stores it in lowercase. Never print a company name in all lowercase. Do
   not otherwise rewrite the name.
-- Aim for one page, but never at the cost of dropping real, relevant content. If the
-  material is too much for one page, let it run to two; cut anything that is not
-  earning its place rather than compressing the page.
+- Treat any page target as a hard ceiling. Meet it by cutting whole sections, entries,
+  and bullets that are not earning their place — the weakest first — never by shrinking
+  spacing, margins, or font size. A short, focused CV beats a crowded one.
 - Never add a skill, certificate, or license that has no evidence in the memory.
 - Return JSON only, with exactly the requested keys.`;
 
@@ -48,6 +48,7 @@ ${job.description.slice(0, 40_000)}
 CURRENT VARIANT
 Name: ${variant.name}
 Career angle: ${variant.track}
+Page target: ${variant.options.pageTarget} page${variant.options.pageTarget === 1 ? "" : "s"} (a hard ceiling)
 Sections in this variant: ${variant.sectionIds.join(", ") || "(all sections)"}
 Selected entry IDs: ${variant.entryIds.join(", ") || "(all entries)"}
 
@@ -107,11 +108,16 @@ RULES FOR THE DOCUMENT
   the memory. Never invent an id.
 - "sectionOrder" may drop sections that do not help this posting, but keep the relative
   order sensible for the candidate's field.
+- The ${variant.options.pageTarget}-page target is a hard ceiling. Meet it by cutting whole
+  sections, entries, and bullets, weakest first. On a tight target, dropping an entire
+  entry or section is better than crowding the page or thinning every bullet. Never
+  shrink wording, spacing, or margins to fake the fit.
 - Put rewritten rows only in "entries". Do not put a group or a prose block there.
 - Put regrouped labelled lists only in "groups", keyed by a groups section id.
 - Put rewritten prose only in "texts", keyed by a text section id.
-- Include only entries that earn their space for this posting. Keep 2–5 bullets per
-  entry and 1–3 for short entries such as awards or licenses.
+- Include only entries that earn their space for this posting. Keep the strongest 2–5
+  bullets per entry and 1–2 for short entries such as awards or licenses; on a tight
+  target, keep fewer and cut whole entries first.
 - If the memory is thin, return a short, honest CV. An entry may have zero bullets when
   the memory has none for it; never fill the gap with general knowledge, typical duties,
   or plausible achievements.
@@ -143,10 +149,15 @@ HOW TO EDIT
 - Section titles may be reworded when the instruction asks. Entry headings,
   employers, dates, and locations are fixed; return only each entry's id and
   its bullets.
+- An entry may carry nested "projects" (work done under that employer). Treat
+  them like entries: keep one by returning its id and bullets, drop one by
+  omitting it, and when cutting for length, thin or drop whole projects before
+  touching the strongest evidence. Never change a project's name or employer.
 - A bullet is one plain-text achievement: no bullet character, no first person,
   and the candidate's own vocabulary rather than a generic phrase.
-- When the instruction is about length or page fit, cut whole bullets weakest
-  first instead of compressing every line.
+- When the instruction is about length or page fit, cut whole bullets, entries,
+  and sections — weakest first — instead of compressing every line or shrinking
+  the page. The fix is less content, never tighter spacing or a smaller font.
 - Never add a section or a row that is not already in the CV.
 - If the instruction is ambiguous, make the smallest reasonable change and say
   what you assumed in "notes".
@@ -178,7 +189,9 @@ ${input.instruction.slice(0, 2000)}
 
 PAGE FIT
 The compiled CV is ${input.pageCount} page(s); the candidate chose a ${input.pageTarget}-page target.
-Use this only if the instruction is about length or fit.
+When the instruction is about length or fit, that target is a hard ceiling: cut whole
+sections, entries, and bullets (weakest first) until it fits. Do not shrink wording,
+spacing, or margins to fake it, and do not invent facts to keep a bullet alive.
 
 CAREER MEMORY (the only source of facts)
 ${JSON.stringify(input.profile, null, 2)}
@@ -194,7 +207,7 @@ Return a JSON object with exactly these keys:
     {
       "id": "section id from the CV above",
       "title": "section title as it should print",
-      "entries": [{ "id": "entry id", "bullets": ["bullet text", "..."] }],
+      "entries": [{ "id": "entry id", "bullets": ["bullet text", "..."], "projects": [{ "id": "project id", "bullets": ["..."] }] }],
       "groups": [{ "label": "group label", "items": ["item", "..."] }],
       "text": "prose, for text sections only; empty otherwise"
     }
@@ -206,7 +219,12 @@ Return a JSON object with exactly these keys:
 
 Only include "entries" for entries sections, "groups" for groups sections, and
 "text" for text sections. Omit keys that do not apply. Return every section you
-keep; the order of "sections" is the order on the page.`;
+keep; the order of "sections" is the order on the page.
+
+Nested projects: if an entry you keep has "projects", return each project you
+keep under that entry's "projects" as { "id", "bullets" }. Omit the "projects"
+key to leave every project exactly as it is; return an empty array to drop them
+all. Project ids must come from the CV above.`;
 }
 
 export function importPrompt(dump: string, fallbackName: string, fallbackEmail: string): string {

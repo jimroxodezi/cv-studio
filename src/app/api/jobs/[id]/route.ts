@@ -4,7 +4,8 @@ import { z } from "zod";
 import { assertSameOrigin, handleError, json, readJson } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { jobs } from "@/lib/db/schema";
+import { documents, jobs } from "@/lib/db/schema";
+import { deletePdfs } from "@/lib/r2";
 import { getOwnedJob } from "@/lib/guards";
 
 export const dynamic = "force-dynamic";
@@ -57,7 +58,14 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     const user = await requireUser();
     const { id } = await params;
     await getOwnedJob(user.id, id);
+    // Keys have to be read before the cascade removes the rows. The objects are
+    // removed afterwards, best effort: a stray file beats a failed delete.
+    const stored = await getDb()
+      .select({ pdfKey: documents.pdfKey })
+      .from(documents)
+      .where(eq(documents.jobId, id));
     await getDb().delete(jobs).where(eq(jobs.id, id));
+    await deletePdfs(stored.map((row) => row.pdfKey));
     return json({ ok: true });
   } catch (err) {
     return handleError(err);

@@ -1,7 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
-  customType,
   index,
   integer,
   jsonb,
@@ -12,12 +11,6 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { JobAnalysis, ProfileData, TailorResult } from "../profile";
-
-const bytea = customType<{ data: Buffer; driverData: Buffer }>({
-  dataType() {
-    return "bytea";
-  },
-});
 
 export const users = pgTable(
   "users",
@@ -157,7 +150,8 @@ export const documents = pgTable(
     kind: text("kind").notNull().default("variant"),
     label: text("label").notNull().default(""),
     latex: text("latex").notNull(),
-    pdf: bytea("pdf").notNull(),
+    /** R2 object key. The PDF bytes never enter Postgres. */
+    pdfKey: text("pdf_key").notNull(),
     pageCount: integer("page_count").notNull().default(0),
     atsText: text("ats_text").notNull().default(""),
     warnings: jsonb("warnings").$type<string[]>().notNull().default([]),

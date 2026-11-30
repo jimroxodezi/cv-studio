@@ -272,6 +272,16 @@
   \fi
 }
 
+% Projects nested under an entry: work done under one employer. Each project is
+% a bold sub-heading with its own bullets, indented one step so it reads as part
+% of the role above it rather than as a separate job.
+\newlist{projectlist}{itemize}{1}
+\setlist[projectlist]{label={}, leftmargin=1.4em, labelsep=0pt,
+                      topsep=2.5pt, parsep=0pt, partopsep=0pt, itemsep=3pt}
+\newcommand{\cvsubproject}[2]{%
+  \item {\bfseries\color{cvink}#1}\hfill{\small\textcolor{cvmuted}{#2}}%
+}
+
 % One project entry.  Usage inside \begin{itemize}:
 %   \begin{cvproject}{Name}{Stack, comma, separated} ... \end{cvproject}
 \newenvironment{cvproject}[2]{%

@@ -37,7 +37,7 @@ export function AppShell({ user, children }: { user: UserRow; children: ReactNod
       </aside>
 
       <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)] md:border-0 md:bg-transparent">
+        <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)] md:pointer-events-none md:border-0 md:bg-transparent">
           <div className="flex items-center justify-between gap-3 px-4 py-3 md:justify-end md:px-10 md:py-4">
             <Link href="/dashboard" className="flex min-w-0 items-center gap-2 md:hidden">
               <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-amber-500 font-serif text-lg font-bold text-stone-950">
@@ -45,7 +45,7 @@ export function AppShell({ user, children }: { user: UserRow; children: ReactNod
               </span>
               <span className="truncate font-serif text-lg font-bold">CV Studio</span>
             </Link>
-            <div className="flex shrink-0 items-center gap-3">
+            <div className="flex shrink-0 items-center gap-3 md:pointer-events-auto">
               <div className="md:hidden">
                 <LogoutButton tone="default" />
               </div>

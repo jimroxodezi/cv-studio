@@ -77,20 +77,142 @@ The first `funnel` run may print a link to enable HTTPS certificates and Funnel
 for your tailnet; click it once. The app stays bound to `127.0.0.1:3000` and
 Funnel proxies to it. Nothing else needs to be exposed.
 
+## Move it to Render + Neon (free tier)
+
+Railway has no lasting free tier: a one-time $5 trial, then at least $5 a month.
+Render is the one with a permanent free web service. The image needs no disk:
+PDFs live in a private Cloudflare R2 bucket and Postgres stores only their keys,
+so Render's ephemeral filesystem and spin-down are fine.
+
+### 1. Create Neon and R2
+
+Create a Neon project in the region that matches your Render region (Virginia ↔
+AWS `us-east-1`, Oregon ↔ `us-west-2`, Frankfurt ↔ `eu-central-1`). Copy the
+**pooled** connection string (the host containing `-pooler`) and keep
+`?sslmode=require`. The app already sets `prepare: false`, which is what
+PgBouncer needs.
+
+Neon's free plan includes ~1 GB of storage, 100 CU-hours a month per project,
+and suspends compute after 5 idle minutes. The database stays small now — it
+only holds JSON and PDF keys.
+
+Then, in the Cloudflare dashboard:
+
+1. **R2 → Create bucket** — e.g. `cv-studio`, private (leave public access off).
+2. **R2 → Manage API tokens → Create API token** with *Object Read & Write*,
+   scoped to that bucket. It gives an Access Key ID and Secret Access Key.
+3. Copy the **Account ID** from the R2 overview.
+
+The bucket needs no custom domain and no CORS: downloads are proxied through
+the app, which checks the session first. R2's free tier (10 GB, no egress
+charges) is far more than a CV archive uses.
+
+### 2. Move the existing data
+
+Set the R2 variables in `.env`, then move the bytea PDFs out of Postgres before
+the schema drops that column. `npm run r2:move` is idempotent and skips rows
+that already have a key:
+
+```bash
+docker compose up -d db
+DATABASE_URL=postgres://cv:cv@127.0.0.1:5434/cv npm run r2:move
+```
+
+It prints how many PDFs it moved and fails if any document is left without an
+R2 key. Then apply the migrations and dump the database:
+
+```bash
+DATABASE_URL=postgres://cv:cv@127.0.0.1:5434/cv npm run db:migrate
+docker compose exec -T db pg_dump -U cv -d cv \
+  --no-owner --no-privileges --clean --if-exists > /tmp/cv-studio.sql
+docker run --rm -i postgres:17-alpine psql "$NEON_DIRECT_URL" < /tmp/cv-studio.sql
+```
+
+The dump includes `schema_migrations`, so the container will not try to replay
+migrations over restored tables. If you are starting empty instead, skip the
+move and the restore; the entrypoint creates the schema on first boot.
+
+### 3. Deploy on Render
+
+Commit and push first — Render deploys from GitHub, not from your working tree.
+
+```bash
+git add .
+git commit -m "Deploy to Render"
+git push origin main
+```
+
+In Render: **New → Blueprint**, pick the repo. It reads `render.yaml` and asks
+for the nine values below:
+
+- `DATABASE_URL` — the pooled Neon URL from step 1.
+- `AUTH_SECRET` and `ENCRYPTION_KEY` — copy them from your local `.env`. Do not
+  generate new ones: a new `ENCRYPTION_KEY` cannot decrypt the AI keys already
+  stored in the database, and a new `AUTH_SECRET` logs everyone out.
+- `APP_URL` — the `https://<name>.onrender.com` address after the service is
+  created (links still use the browser's `X-Forwarded-Host`; this is the
+  fallback).
+- `ADMIN_EMAIL` — the address you will sign in with.
+- `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` — the
+  bucket from step 1. If the bucket is in R2's EU jurisdiction, also add
+  `R2_ENDPOINT=https://<account>.eu.r2.cloudflarestorage.com`.
+
+The first Docker build installs TeX Live, so give it 5–10 minutes.
+
+### 4. Sign in
+
+Render free web services cannot open outbound connections to SMTP ports 25, 465
+or 587. Leave `SMTP_*` unset and the app falls back to logging the sign-in link:
+
+1. Request a link on the login page.
+2. Open **Logs** in Render and search for `auth/verify`.
+3. Open the URL.
+
+Invites are unaffected: **Admin → Invite someone** shows the invite link in the
+page whenever email is not delivered.
+
+If you want real email, a provider that offers port **2525** works (Brevo's free
+plan does; set `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=2525`,
+`SMTP_USER`, `SMTP_PASSWORD`, and a verified `MAIL_FROM`). Resend's SMTP port
+2587 also works if you have a verified domain. Port 587 will time out on the
+free plan.
+
+### What to expect on the free tier
+
+- The service sleeps after 15 idle minutes; the next visit takes 30–60 seconds.
+- 0.1 CPU and 512 MB RAM. `LATEX_MAX_CONCURRENCY=1` keeps a compile safely
+  inside that; two `pdflatex` passes take roughly 10–20 seconds on the free
+  instance, well under the 60-second compile timeout.
+- No continuous health check is configured in `render.yaml`, on purpose: an HTTP
+  probe every few seconds would hit the database and keep Neon awake 24/7.
+- Neon's free restore window is only 6 hours, so export a backup occasionally:
+  `pg_dump` the Neon URL to a file you keep.
+- **A database dump no longer includes the PDFs.** Back the bucket up separately
+  with `rclone sync` (or `aws s3 sync` pointed at the R2 endpoint); the two
+  together are the full archive.
+- Once the cloud copy is verified, stop the local stack with
+  `docker compose down` (keep the `cv_pgdata` volume for a while).
+
 ## Local development
 
 ```bash
 cp .env.example .env
+# fill in DATABASE_URL, AUTH_SECRET, ENCRYPTION_KEY, ADMIN_EMAIL and R2_*
 docker compose up -d db
 npm install
-npm run db:migrate
+npm run db:migrate   # fresh database
 npm run dev
 ```
+
+If the database already contains documents from before the R2 move, run
+`npm run r2:move` before `npm run db:migrate`. Migration 0005 refuses to drop
+the `pdf` column while any document has no R2 key, so the failure is safe.
 
 The app needs:
 
 - Node 24+
 - PostgreSQL 17+
+- a private Cloudflare R2 bucket (see `.env.example`)
 - a TeX Live distribution with `pdflatex` and `lmodern`
 
 On Debian/Ubuntu:
@@ -120,6 +242,10 @@ cp -r latex/vendor/fonts/* ~/texmf/fonts/
 | `DEFAULT_LLM_BASE_URL` | Optional OpenAI-compatible gateway |
 | `FREE_GENERATIONS_PER_DAY` | Daily cap when the server key is used |
 | `SMTP_*`, `MAIL_FROM` | Magic-link and invite email |
+| `R2_ACCOUNT_ID` | Cloudflare account id for the R2 S3 endpoint |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | R2 API token with Object Read & Write on the bucket |
+| `R2_BUCKET` | Private bucket that holds the PDFs |
+| `R2_ENDPOINT` | Optional; EU-jurisdiction or custom R2 endpoint |
 | `LATEX_MAX_CONCURRENCY` | Parallel PDF compilations (default 1; raise only with spare RAM) |
 
 Users can add their own OpenAI, Anthropic, OpenRouter, or DeepSeek key in **Settings**.

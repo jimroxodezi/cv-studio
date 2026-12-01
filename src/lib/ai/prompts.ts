@@ -24,8 +24,44 @@ Writing rules:
 - Treat any page target as a hard ceiling. Meet it by cutting whole sections, entries,
   and bullets that are not earning their place — the weakest first — never by shrinking
   spacing, margins, or font size. A short, focused CV beats a crowded one.
+- A CV is a highlight reel, not a biography. Select for the target; never aim for
+  completeness. A fact that does not help win this role is noise, however true.
+- Respect the space budget: a one-page CV carries about 10–14 achievement bullets, a
+  two-page CV about 18–26. Give the current or most relevant role 4–6, roles from the
+  last few years 3–4, and older or less relevant roles 1–2. Drop work older than roughly
+  12–15 years unless it is directly relevant.
+- Each bullet is one idea, at most two printed lines (about 28 words). Prefer a concrete
+  result, number, or scope over a list of duties. Never pad a bullet with adjectives,
+  internal jargon, or phrases the job title already implies.
+- Cut duplicate evidence. If the summary, a skill line, and a bullet say the same thing,
+  keep it once, in the strongest place.
+- A summary is one or two sentences, at most about 40 words. It positions the candidate
+  for this target; it is not a career history.
+- Keep grouped lists short and relevant: at most five lines, and only items the target
+  role or posting actually calls for.
 - Never add a skill, certificate, or license that has no evidence in the memory.
 - Return JSON only, with exactly the requested keys.`;
+
+/** How much the variant currently points at, so the brief can state a real cut. */
+function selectionSize(profile: ProfileData, variant: VariantData): { entries: number; bullets: number } {
+  const selected = new Set(variant.entryIds);
+  let entries = 0;
+  let bullets = 0;
+  for (const section of profile.sections) {
+    for (const entry of section.entries) {
+      if (!selected.has(entry.id)) continue;
+      entries += 1;
+      bullets += entry.bullets.filter((bullet) => bullet.text.trim()).length;
+    }
+  }
+  return { entries, bullets };
+}
+
+function pageBudget(pageTarget: number): { bullets: number; entries: number } {
+  return pageTarget >= 2
+    ? { bullets: 26, entries: 12 }
+    : { bullets: 14, entries: 7 };
+}
 
 export function tailorPrompt(profile: ProfileData, variant: VariantData, job: {
   company: string;
@@ -33,6 +69,9 @@ export function tailorPrompt(profile: ProfileData, variant: VariantData, job: {
   description: string;
   notes: string;
 }): string {
+  const selection = selectionSize(profile, variant);
+  const budget = pageBudget(variant.options.pageTarget);
+  const cut = Math.max(0, selection.bullets - budget.bullets);
   return `TASK: Tailor this candidate's CV to the job below.
 
 JOB
@@ -51,6 +90,11 @@ Career angle: ${variant.track}
 Page target: ${variant.options.pageTarget} page${variant.options.pageTarget === 1 ? "" : "s"} (a hard ceiling)
 Sections in this variant: ${variant.sectionIds.join(", ") || "(all sections)"}
 Selected entry IDs: ${variant.entryIds.join(", ") || "(all entries)"}
+
+SPACE BUDGET
+The selection holds ${selection.entries} entries and ${selection.bullets} achievement bullets. A
+${variant.options.pageTarget}-page CV reads best with at most ${budget.bullets} bullets and about
+${budget.entries} entries. ${cut > 0 ? `You must cut at least ${cut} bullets and drop any entry that is not earning its place.` : "Keep only entries that earn their place."} Keep the strongest per role.
 
 CAREER MEMORY
 The memory has user-defined sections. Each section has a "kind":
@@ -115,9 +159,22 @@ RULES FOR THE DOCUMENT
 - Put rewritten rows only in "entries". Do not put a group or a prose block there.
 - Put regrouped labelled lists only in "groups", keyed by a groups section id.
 - Put rewritten prose only in "texts", keyed by a text section id.
-- Include only entries that earn their space for this posting. Keep the strongest 2–5
-  bullets per entry and 1–2 for short entries such as awards or licenses; on a tight
-  target, keep fewer and cut whole entries first.
+- Include only entries that earn their space for this posting. Aim for the budget, not
+  the maximum: about 10–14 bullets for a 1-page CV and 18–26 for 2 pages. Give the
+  current or most relevant role 4–6 bullets, recent roles 3–4, older or less relevant
+  roles 1–2, and short rows such as awards or licenses 1. Drop work older than roughly
+  12–15 years unless it is directly relevant. On a tight target, cut whole entries
+  before thinning every bullet.
+- Every bullet must pass the signal test: it proves a result, a hard skill, or a scope
+  the posting asks for. Cut bullets that only restate a duty, repeat another bullet, or
+  describe something the job title already implies. One idea per bullet, at most two
+  printed lines (about 28 words).
+- Keep the section list lean: a 1-page CV usually needs at most 4–5 sections beyond the
+  summary, a 2-page CV at most 7. Drop or merge low-value sections rather than printing
+  a heading for one thin row.
+- The summary is one or two sentences, at most about 40 words. Grouped lists are at most
+  five lines, and every item must earn its place for this posting. Never repeat the same
+  evidence in the summary, the skills, and a bullet.
 - If the memory is thin, return a short, honest CV. An entry may have zero bullets when
   the memory has none for it; never fill the gap with general knowledge, typical duties,
   or plausible achievements.
@@ -158,6 +215,9 @@ HOW TO EDIT
 - When the instruction is about length or page fit, cut whole bullets, entries,
   and sections — weakest first — instead of compressing every line or shrinking
   the page. The fix is less content, never tighter spacing or a smaller font.
+- A bullet is weak when it restates a duty the job title implies, repeats evidence
+  already on the page, carries no result or scope, or belongs to an older or less
+  relevant role. Cut those before touching strong evidence.
 - Never add a section or a row that is not already in the CV.
 - If the instruction is ambiguous, make the smallest reasonable change and say
   what you assumed in "notes".

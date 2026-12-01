@@ -297,7 +297,10 @@
 % requiring a surrounding environment (content/skills/*.tex call it directly).
 %   \cvskill{Languages}{C++, C, Python}
 \newlength{\cvskilllabel}
-\setlength{\cvskilllabel}{12em}
+% 9em fits the longest usual label ("Certifications:") and leaves the rest of
+% the line to the values. At 12em the gutter was as wide as a small column,
+% which read as a layout gap rather than as a label.
+\setlength{\cvskilllabel}{9em}
 \newcommand{\cvskill}[2]{%
   \par\noindent
   \begin{tabular}{@{}p{\cvskilllabel}@{\hspace{0.8em}}p{\dimexpr\linewidth-\cvskilllabel-0.8em\relax}@{}}%

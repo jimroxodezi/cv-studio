@@ -127,6 +127,9 @@ export async function POST(request: NextRequest, { params }: Params) {
       documentId,
       pageCount: fit.compiled.pageCount,
       warnings,
+      // Surface what the automatic fit loop cut, so the result is explainable.
+      trimChanges: fit.trimChanges,
+      passes: fit.passes,
       analysis: tailored.result.analysis,
       keywordCoverage: tailored.result.keywordCoverage,
       gaps: tailored.result.gaps,

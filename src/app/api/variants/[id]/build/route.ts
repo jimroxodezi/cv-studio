@@ -51,6 +51,10 @@ export async function POST(request: NextRequest, { params }: Params) {
       documentId,
       pageCount: fit.compiled.pageCount,
       warnings,
+      // What the fit loop removed is part of the answer: a CV that reached the
+      // page budget by cutting is worth explaining, not hiding.
+      trimChanges: fit.trimChanges,
+      passes: fit.passes,
       atsPreview: fit.compiled.atsText.slice(0, 2000),
     });
   } catch (err) {

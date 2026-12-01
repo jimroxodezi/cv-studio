@@ -11,6 +11,7 @@ type BuildResult = {
   documentId: string;
   pageCount: number;
   warnings: string[];
+  trimChanges?: string[];
   atsPreview: string;
 };
 
@@ -343,6 +344,18 @@ export function VariantEditor({
                   <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-amber-900">
                     {build.warnings.map((warning) => (
                       <li key={warning}>{warning}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {build.trimChanges?.length ? (
+                <div className="border-t border-stone-200 bg-stone-50 p-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
+                    Auto-fit to {data.options.pageTarget} page{data.options.pageTarget === 1 ? "" : "s"}
+                  </p>
+                  <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-stone-600">
+                    {build.trimChanges.map((change) => (
+                      <li key={change}>{change}</li>
                     ))}
                   </ul>
                 </div>

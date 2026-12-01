@@ -30,6 +30,12 @@ export type CompileResult = {
   latex: string;
   pageCount: number;
   atsText: string;
+  /**
+   * Non-empty text lines per page. The fit loop uses the last entry to spot a
+   * page that carries only a line or two: a page count alone cannot tell a full
+   * second page from an accidental two-line spill.
+   */
+  pageLines: number[];
   warnings: string[];
 };
 
@@ -112,16 +118,23 @@ async function compileDocument(body: string, preambleFile: string): Promise<Comp
 
       let pageCount = 1;
       let atsText = "";
+      let pageLines: number[] = [];
       try {
         const doc = await getDocumentProxy(new Uint8Array(pdf));
-        const extracted = await extractText(doc, { mergePages: true });
+        // Per-page extraction keeps page boundaries, which a merged string
+        // discards. The fit loop needs to know how much of the last page is
+        // actually used before it can decide to cut a near-empty one.
+        const extracted = await extractText(doc, { mergePages: false });
         pageCount = extracted.totalPages || doc.numPages;
-        atsText = extracted.text.trim();
+        pageLines = extracted.text.map(
+          (page) => page.split("\n").filter((line) => line.trim()).length,
+        );
+        atsText = extracted.text.join("\n").trim();
       } catch {
         /* keep the PDF even if text extraction fails */
       }
 
-      return { pdf, latex, pageCount, atsText, warnings };
+      return { pdf, latex, pageCount, atsText, pageLines, warnings };
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

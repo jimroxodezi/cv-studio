@@ -55,6 +55,7 @@ export function JobWorkspace({
   const [analysis, setAnalysis] = useState<JobAnalysis | null>(job.analysis);
   const [result, setResult] = useState<TailorResult | null>(job.result);
   const [warnings, setWarnings] = useState<string[]>(versions[0]?.warnings ?? []);
+  const [fitChanges, setFitChanges] = useState<string[]>([]);
   const [documentId, setDocumentId] = useState(versions[0]?.id ?? "");
   const [pageCount, setPageCount] = useState(versions[0]?.pageCount ?? 0);
   const [showFullDescription, setShowFullDescription] = useState(false);
@@ -134,6 +135,7 @@ export function JobWorkspace({
         documentId?: string;
         pageCount?: number;
         warnings?: string[];
+        trimChanges?: string[];
         analysis?: JobAnalysis;
         keywordCoverage?: TailorResult["keywordCoverage"];
         gaps?: string[];
@@ -145,6 +147,7 @@ export function JobWorkspace({
       setDocumentId(data.documentId);
       setPageCount(data.pageCount ?? 0);
       setWarnings(data.warnings ?? []);
+      setFitChanges(data.trimChanges ?? []);
       setAnalysis(data.analysis ?? null);
       setResult((current) => ({
         analysis: data.analysis ?? current?.analysis ?? ({} as JobAnalysis),
@@ -337,6 +340,7 @@ export function JobWorkspace({
                     setDocumentId(version.id);
                     setPageCount(version.pageCount);
                     setWarnings(version.warnings);
+                    setFitChanges([]);
                   }}
                   className={`text-left text-sm ${documentId === version.id ? "font-bold text-stone-900" : "text-stone-600 hover:text-stone-900"}`}
                 >
@@ -405,6 +409,18 @@ export function JobWorkspace({
               <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-amber-900">
                 {warnings.map((warning) => (
                   <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {fitChanges.length ? (
+            <div className="border-t border-stone-200 bg-stone-50 p-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
+                Auto-fit kept it to the page target
+              </p>
+              <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-stone-600">
+                {fitChanges.map((change) => (
+                  <li key={change}>{change}</li>
                 ))}
               </ul>
             </div>

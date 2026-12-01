@@ -138,13 +138,25 @@ export const variantDataSchema = z.object({
 
 export type VariantData = z.infer<typeof variantDataSchema>;
 
+/**
+ * Model-written labels sometimes run past the length the UI expects. These
+ * fields are descriptive metadata, so trim them to fit instead of rejecting an
+ * otherwise usable result (which used to lose the whole tailoring).
+ */
+function cappedString(max: number, fallback = "") {
+  return z.preprocess(
+    (value) => (typeof value === "string" ? value.trim().slice(0, max) : value),
+    z.string().max(max).default(fallback),
+  );
+}
+
 export const jobAnalysisSchema = z.object({
-  track: z.string().max(60).default("general"),
-  seniority: z.string().max(80).default(""),
-  keywords: z.array(z.string().max(120)).max(60).default([]),
-  requirements: z.array(z.string().max(300)).max(40).default([]),
-  gaps: z.array(z.string().max(300)).max(40).default([]),
-  angle: z.string().max(1000).default(""),
+  track: cappedString(60, "general"),
+  seniority: cappedString(80),
+  keywords: z.array(cappedString(120)).max(60).default([]),
+  requirements: z.array(cappedString(300)).max(40).default([]),
+  gaps: z.array(cappedString(300)).max(40).default([]),
+  angle: cappedString(1000),
 });
 
 export type JobAnalysis = z.infer<typeof jobAnalysisSchema>;
@@ -202,15 +214,15 @@ export const tailorResultSchema = z.object({
   keywordCoverage: z
     .array(
       z.object({
-        keyword: z.string().max(120),
-        evidence: z.string().max(500).default(""),
-        where: z.string().max(160).default(""),
+        keyword: cappedString(120),
+        evidence: cappedString(500),
+        where: cappedString(160),
       }),
     )
     .max(60)
     .default([]),
-  gaps: z.array(z.string().max(300)).max(40).default([]),
-  notes: z.string().max(4000).default(""),
+  gaps: z.array(cappedString(300)).max(40).default([]),
+  notes: cappedString(4000),
 });
 
 export type TailorResult = z.infer<typeof tailorResultSchema>;

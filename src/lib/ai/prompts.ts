@@ -63,8 +63,8 @@ Return a JSON object with exactly these keys:
 
 {
   "analysis": {
-    "track": "the closest career angle for this posting, e.g. clinical research, primary teaching, operations management",
-    "seniority": "short read of the level",
+    "track": "the closest career angle for this posting, 2-5 words, max 60 characters (e.g. clinical research, primary teaching, operations management)",
+    "seniority": "short read of the level, one phrase, max 80 characters",
     "keywords": ["hard skills, credentials, and phrases the posting repeats"],
     "requirements": ["the concrete requirements, one per item"],
     "gaps": ["requirements the memory does not support"],

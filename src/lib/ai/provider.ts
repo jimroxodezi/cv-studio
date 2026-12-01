@@ -1,4 +1,5 @@
 import "server-only";
+import { ZodError } from "zod";
 import { env } from "@/lib/env";
 import { UserError } from "@/lib/api";
 import { decryptSecret } from "@/lib/crypto";
@@ -180,6 +181,18 @@ async function anthropic(
   return content;
 }
 
+/** A short, model-readable description of why validation failed. */
+function validationDetail(err: unknown): string {
+  if (err instanceof ZodError) {
+    return err.issues
+      .slice(0, 4)
+      .map((issue) => `${issue.path.join(".") || "root"}: ${issue.message}`)
+      .join("; ")
+      .slice(0, 400);
+  }
+  return (err instanceof Error ? err.message : "").slice(0, 400);
+}
+
 export async function completeJson<T>(options: {
   config: ProviderConfig;
   system: string;
@@ -191,10 +204,11 @@ export async function completeJson<T>(options: {
   let lastError: unknown = null;
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    const detail = validationDetail(lastError);
     const instruction =
       attempt === 0
         ? options.user
-        : `${options.user}\n\nYour previous reply was invalid. Return only a JSON object with exactly the requested keys.`;
+        : `${options.user}\n\nYour previous reply was invalid${detail ? ` (${detail})` : ""}. Return only a JSON object with exactly the requested keys and respect every length limit.`;
     const raw =
       options.config.provider === "anthropic"
         ? await anthropic(options.config, options.system, instruction, maxTokens)
@@ -206,8 +220,9 @@ export async function completeJson<T>(options: {
     }
   }
 
+  const detail = validationDetail(lastError);
   throw new UserError(
-    `The model returned data this app could not use. ${lastError instanceof Error ? lastError.message : ""}`.trim(),
+    `The model returned data this app could not use.${detail ? ` ${detail}` : ""}`,
     502,
   );
 }

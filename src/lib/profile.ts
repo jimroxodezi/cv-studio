@@ -110,10 +110,6 @@ export function sectionEntryIds(section: ProfileSection): string[] {
   return section.entries.map((entry) => entry.id);
 }
 
-export function allSectionEntryIds(profile: ProfileData): string[] {
-  return profile.sections.flatMap(sectionEntryIds);
-}
-
 export function countEntries(profile: ProfileData): number {
   return profile.sections.reduce(
     (total, section) => total + (section.kind === "entries" ? section.entries.length : 0),

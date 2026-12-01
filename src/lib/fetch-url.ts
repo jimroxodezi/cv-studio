@@ -7,6 +7,19 @@ import { UserError } from "@/lib/api";
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
 const TIMEOUT_MS = 15_000;
+/** One retry is cheap; job pages 404 and 503 for a second while a cache warms. */
+const RETRY_DELAYS_MS = [500, 1500];
+const REDIRECT_CODES = new Set([301, 302, 303, 307, 308]);
+const REQUEST_HEADERS = {
+  "user-agent": "CVStudio/1.0 (+job description reader)",
+  accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
+};
+const BLOCK_TAGS =
+  "p,div,li,ul,ol,br,h1,h2,h3,h4,h5,h6,tr,table,section,article,blockquote,dd,dt,figure,figcaption,hr";
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function isPrivateAddress(address: string): boolean {
   if (net.isIPv4(address)) {
@@ -46,6 +59,173 @@ async function assertPublicUrl(url: URL): Promise<void> {
   }
 }
 
+type FetchedPage = { response: Response; url: URL };
+
+async function fetchOnce(start: URL): Promise<FetchedPage> {
+  let current = start;
+  for (let attempt = 0; attempt <= MAX_REDIRECTS; attempt += 1) {
+    await assertPublicUrl(current);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await fetch(current, {
+        redirect: "manual",
+        signal: controller.signal,
+        headers: REQUEST_HEADERS,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    if (REDIRECT_CODES.has(response.status)) {
+      const location = response.headers.get("location");
+      if (!location) return { response, url: current };
+      await response.body?.cancel();
+      current = new URL(location, current);
+      continue;
+    }
+    return { response, url: current };
+  }
+  throw new UserError("That link redirects too many times. Paste the job text instead.");
+}
+
+/**
+ * A 404 on a posting is usually a cold cache or a half-deployed page, not a
+ * missing job, so it gets one cheap retry. Server errors and throttling get the
+ * full budget; a refused page (403) or a bad scheme is answered at once.
+ */
+function retryBudget(status: number): number {
+  if (status === 404) return 1;
+  if (status === 408 || status === 425 || status === 429 || status >= 500) {
+    return RETRY_DELAYS_MS.length;
+  }
+  return 0;
+}
+
+async function fetchPage(url: URL): Promise<FetchedPage> {
+  let last: FetchedPage | null = null;
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+    if (attempt > 0) await sleep(RETRY_DELAYS_MS[attempt - 1] ?? 0);
+    try {
+      const page = await fetchOnce(url);
+      if (page.response.ok || attempt >= retryBudget(page.response.status)) return page;
+      await page.response.body?.cancel();
+      last = page;
+    } catch (error) {
+      // A private address or a bad scheme will not fix itself on a retry.
+      if (error instanceof UserError) throw error;
+      lastError = error;
+    }
+  }
+  if (last) return last;
+  const cause = (lastError as { cause?: { code?: string } } | null)?.cause?.code;
+  throw new UserError(
+    `Could not reach that site${cause ? ` (${cause})` : ""}. Paste the job text instead.`,
+  );
+}
+
+function pickTitle($: cheerio.CheerioAPI): string {
+  const og = $("meta[property='og:title']").attr("content");
+  if (og?.trim()) return og.trim();
+  const h1 = $("h1").first().text().trim();
+  if (h1) return h1;
+  return ($("title").first().text() || "").trim();
+}
+
+/**
+ * Cheerio's `.text()` glues block elements together, which turns headings and
+ * bullets into one wall of words. Mark the block boundaries first so the model
+ * gets paragraphs and list items back.
+ */
+function readableText($: cheerio.CheerioAPI): string {
+  $("li").each((_, element) => {
+    $(element).prepend("- ");
+  });
+  $("br").replaceWith("\n");
+  $(BLOCK_TAGS).each((_, element) => {
+    $(element).append("\n");
+  });
+
+  const candidates = ["main", "article", "[role='main']", ".job-description", "#job-description", ".content"];
+  let bestText = $("body").text();
+  let bestLength = 0;
+  for (const selector of candidates) {
+    const node = $(selector).first();
+    if (!node.length) continue;
+    const text = node.text();
+    const length = text.trim().length;
+    if (length > bestLength) {
+      bestText = text;
+      bestLength = length;
+    }
+  }
+
+  return bestText
+    .replace(/\u00a0/g, " ")
+    .split("\n")
+    .map((line) => line.replace(/[ \t]+/g, " ").trim())
+    .filter((line) => line.length > 0)
+    .join("\n")
+    .trim();
+}
+
+type AshbyPosting = {
+  id?: string;
+  title?: string;
+  descriptionPlain?: string;
+  descriptionHtml?: string;
+  location?: string;
+};
+
+/** The board slug, from an embedded widget or a jobs.ashbyhq.com link. */
+function ashbyBoard(url: URL, html: string): string | null {
+  if (url.hostname === "jobs.ashbyhq.com") {
+    const segment = url.pathname.split("/").filter(Boolean)[0];
+    if (segment) return decodeURIComponent(segment);
+  }
+  const embedded = html.match(/jobs\.ashbyhq\.com\/([^"']+?)\/embed/);
+  return embedded?.[1] ? decodeURIComponent(embedded[1]) : null;
+}
+
+function ashbyJobId(url: URL): string | null {
+  const fromQuery = url.searchParams.get("ashby_jid");
+  if (fromQuery) return fromQuery;
+  if (url.hostname === "jobs.ashbyhq.com") {
+    return url.pathname.split("/").filter(Boolean)[1] ?? null;
+  }
+  return null;
+}
+
+/**
+ * A careers page that embeds Ashby usually renders the posting server-side and
+ * loses structure on the way; Ashby's own board API returns the posting as
+ * plain text, with the real title, and keeps working when the host page 404s.
+ */
+async function ashbyPosting(board: string, jobId: string): Promise<{ title: string; text: string } | null> {
+  const endpoint = new URL(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(board)}`);
+  endpoint.searchParams.set("includeCompensation", "true");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const response = await fetch(endpoint, {
+      signal: controller.signal,
+      headers: { "user-agent": REQUEST_HEADERS["user-agent"], accept: "application/json" },
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { jobs?: AshbyPosting[] };
+    const posting = data.jobs?.find((job) => job.id === jobId);
+    if (!posting) return null;
+    const text = (posting.descriptionPlain || "").trim();
+    if (!text) return null;
+    return { title: (posting.title || "").trim(), text };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function fetchJobDescription(input: string): Promise<{ title: string; text: string; url: string }> {
   let url: URL;
   try {
@@ -54,34 +234,14 @@ export async function fetchJobDescription(input: string): Promise<{ title: strin
     throw new UserError("That does not look like a valid URL. Paste the job text instead.");
   }
 
-  let response: Response | null = null;
-  let current = url;
-  for (let attempt = 0; attempt <= MAX_REDIRECTS; attempt += 1) {
-    await assertPublicUrl(current);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-    try {
-      response = await fetch(current, {
-        redirect: "manual",
-        signal: controller.signal,
-        headers: {
-          "user-agent": "CVStudio/1.0 (+job description reader)",
-          accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
-        },
-      });
-    } finally {
-      clearTimeout(timer);
-    }
-    if ([301, 302, 303, 307, 308].includes(response.status)) {
-      const location = response.headers.get("location");
-      if (!location) break;
-      current = new URL(location, current);
-      continue;
-    }
-    break;
+  const jobId = ashbyJobId(url);
+  if (jobId && url.hostname === "jobs.ashbyhq.com") {
+    const board = ashbyBoard(url, "");
+    const posting = board ? await ashbyPosting(board, jobId) : null;
+    if (posting) return { title: posting.title, text: posting.text, url: url.toString() };
   }
 
-  if (!response) throw new UserError("Could not fetch that link.");
+  const { response, url: finalUrl } = await fetchPage(url);
   if (!response.ok) {
     throw new UserError(`The site returned ${response.status}. Paste the job text instead.`);
   }
@@ -90,15 +250,19 @@ export async function fetchJobDescription(input: string): Promise<{ title: strin
 
   const html = (await response.text()).slice(0, MAX_BYTES);
   const $ = cheerio.load(html);
-  $("script, style, noscript, svg, nav, footer, header, form, iframe").remove();
-  const title = ($("title").first().text() || $("h1").first().text() || "").trim();
-  const candidate = $("main, article, [role='main'], .job-description, #job-description, .content").first();
-  let content = (candidate.length ? candidate : $("body")).text();
-  content = content.replace(/\u00a0/g, " ").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  $("script, style, noscript, svg, nav, footer, header, form, iframe, aside, [role='navigation']").remove();
+  const title = pickTitle($).slice(0, 300);
 
+  if (jobId) {
+    const board = ashbyBoard(finalUrl, html);
+    const posting = board ? await ashbyPosting(board, jobId) : null;
+    if (posting) return { title: posting.title || title, text: posting.text, url: finalUrl.toString() };
+  }
+
+  const content = readableText($);
   if (content.length < 200) {
     throw new UserError("That page did not contain enough readable text. Paste the job description instead.");
   }
 
-  return { title: title.slice(0, 300), text: content.slice(0, 60_000), url: current.toString() };
+  return { title, text: content.slice(0, 60_000), url: finalUrl.toString() };
 }

@@ -43,10 +43,16 @@ export function newPdfKey(userId: string): string {
 }
 
 export async function putPdf(key: string, pdf: Buffer): Promise<void> {
+  const bytes = new Uint8Array(pdf);
   const response = await getClient().fetch(objectUrl(key), {
     method: "PUT",
-    headers: { "content-type": "application/pdf" },
-    body: new Uint8Array(pdf),
+    headers: {
+      "content-type": "application/pdf",
+      // Next patches global fetch; when the body is a typed array it can end
+      // up as a chunked stream, and R2 rejects that with 411. Be explicit.
+      "content-length": String(bytes.byteLength),
+    },
+    body: bytes,
   });
   if (!response.ok) {
     const detail = await response.text().catch(() => "");

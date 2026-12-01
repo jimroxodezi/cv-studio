@@ -26,28 +26,23 @@ public job board.
 - **Real LaTeX** — compiled server-side with the same single-column, table-free
   layout as the parent repo, so ATS parsers read it in order.
 
-## Run it locally and share it
+## Run it locally
 
-Everything runs on this machine; [Tailscale Funnel](https://tailscale.com/kb/1223/funnel)
-publishes it on a fixed HTTPS address without opening a port or owning a domain,
-and visitors do not need Tailscale installed. The image is about **66 MB
-compressed** and idles at roughly **60 MB RSS**; a PDF compile peaks around
-150 MB.
+Everything runs on this machine. The image is about **66 MB compressed** and
+idles at roughly **60 MB RSS**; a PDF compile peaks around 150 MB.
 
 ```bash
 cd cvstudio
 cp .env.example .env
 openssl rand -base64 48   # paste into AUTH_SECRET
 openssl rand -base64 32   # paste into ENCRYPTION_KEY
-# set ADMIN_EMAIL, and APP_URL to your Funnel address
+# set ADMIN_EMAIL; APP_URL can stay http://localhost:3000
 docker compose up -d --build
-sudo tailscale funnel --bg 3000
 ```
 
-`sudo tailscale funnel status` prints the public address, for example
-`https://your-machine.your-tailnet.ts.net`. The app is also on
-<http://localhost:3000>. The address never changes, so links and 30-day
-sessions keep working across restarts.
+Open <http://localhost:3000>. The app is bound to `127.0.0.1` and is not exposed
+to the network. For a remote deployment, use the Render + Neon path below, or
+put the app behind your own reverse proxy.
 
 Sign in with `ADMIN_EMAIL`; the first sign-in creates the admin account. No
 email is configured by default, so the sign-in link is printed in the log:
@@ -69,19 +64,6 @@ Notes:
   port 587). The admin then no longer has to copy links by hand.
 - Links are built from the host the browser used, so `APP_URL` only matters as
   the fallback for requests with no forwarded headers.
-
-### Tailscale setup (once per machine)
-
-```bash
-sudo tailscale up                  # log in if this is a new machine
-sudo tailscale funnel --bg 3000    # https://<machine>.<tailnet>.ts.net
-sudo tailscale set --operator=$USER  # optional: stop needing sudo
-sudo tailscale funnel --bg off     # stop sharing
-```
-
-The first `funnel` run may print a link to enable HTTPS certificates and Funnel
-for your tailnet; click it once. The app stays bound to `127.0.0.1:3000` and
-Funnel proxies to it. Nothing else needs to be exposed.
 
 ## Move it to Render + Neon (free tier)
 

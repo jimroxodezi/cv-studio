@@ -21,7 +21,7 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      # localhost only: Tailscale Funnel proxies to this port on the host
+      # loopback only: expose the app yourself if you need remote access
       - "127.0.0.1:3000:3000"
     env_file:
       - path: .env

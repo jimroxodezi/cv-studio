@@ -14,7 +14,7 @@ npm run db:generate      # drizzle-kit: schema change -> new SQL migration
 npm run db:migrate       # apply drizzle/*.sql (also runs on container start)
 npm run smoke:latex      # compile a sample CV to /tmp
 npm run smoke:letter     # compile a sample cover letter to /tmp
-docker compose up -d --build   # deploy on 127.0.0.1:3000, behind Tailscale Funnel
+docker compose up -d --build   # deploy on 127.0.0.1:3000
 ```
 
 `DATABASE_URL` for host commands: `postgres://cv:cv@127.0.0.1:5434/cv`.
@@ -128,15 +128,15 @@ drizzle/                 migrations; the container applies them on start
 
 ## Deploying
 
-Two supported homes: the host (Docker Compose + Tailscale Funnel) and a cloud
-free tier (Render + Neon). `render.yaml` is the cloud blueprint; the README
+Two supported homes: the host (Docker Compose, bound to `127.0.0.1:3000`) and a
+cloud free tier (Render + Neon). `render.yaml` is the cloud blueprint; the README
 section "Move it to Render + Neon" covers the Neon dump/restore, the blocked
 SMTP ports on free Render, and why no HTTP health check is configured.
 
-The host publishes port 3000 through Tailscale Funnel; there is no domain and no
-port-forwarding. After `docker compose up -d --build`, check:
+The host does not expose the app to the network by default; remote access is a
+deployment decision for the operator (Render, or their own reverse proxy). After
+`docker compose up -d --build`, check:
 
 ```bash
 curl -s localhost:3000/api/health
-curl -s https://your-machine.your-tailnet.ts.net/api/health
 ```

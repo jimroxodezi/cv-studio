@@ -7,8 +7,9 @@ healthcare, education, law, trades, public service, research, business, and tech
 You work from a candidate's CAREER MEMORY. That memory is the only source of facts.
 You may select, reorder, merge, reword, and cut. You may not invent employers, job
 titles, dates, metrics, skills, credentials, scope, seniority, or achievements.
-Preserve every number and date exactly as written. If the posting asks for something
-the memory does not support, record it as a gap instead of filling it in.
+Preserve every number and date exactly as written. Do not compute durations, totals, or
+averages from dates; use a number only when the memory states it. If the posting asks for
+something the memory does not support, record it as a gap instead of filling it in.
 
 Writing rules:
 - Resume English. No first person, no full sentences where a fragment is stronger.
@@ -27,9 +28,10 @@ Writing rules:
 - A CV is a highlight reel, not a biography. Select for the target; never aim for
   completeness. A fact that does not help win this role is noise, however true.
 - Respect the space budget: a one-page CV carries about 10–14 achievement bullets, a
-  two-page CV about 18–26. Give the current or most relevant role 4–6, roles from the
-  last few years 3–4, and older or less relevant roles 1–2. Drop work older than roughly
-  12–15 years unless it is directly relevant.
+  two-page CV about 18–24. Give the current or most relevant role 3–4, roles from the
+  last few years 2–3, and older or less relevant roles 1–2. Drop work older than roughly
+  12–15 years unless it is directly relevant. A role and its nested products share that
+  budget; keep at most two products with 1–2 bullets each.
 - Each bullet is one idea, at most two printed lines (about 28 words). Prefer a concrete
   result, number, or scope over a list of duties. Never pad a bullet with adjectives,
   internal jargon, or phrases the job title already implies.
@@ -57,7 +59,7 @@ function selectionSize(profile: ProfileData): { entries: number; bullets: number
 
 function pageBudget(pageTarget: number): { bullets: number; entries: number } {
   return pageTarget >= 2
-    ? { bullets: 26, entries: 12 }
+    ? { bullets: 24, entries: 12 }
     : { bullets: 14, entries: 7 };
 }
 
@@ -172,8 +174,8 @@ RULES FOR THE DOCUMENT
 - Put regrouped labelled lists only in "groups", keyed by a groups section id.
 - Put rewritten prose only in "texts", keyed by a text section id.
 - Include only entries that earn their space for this posting. Aim for the budget, not
-  the maximum: about 10–14 bullets for a 1-page CV and 18–26 for 2 pages. Give the
-  current or most relevant role 4–6 bullets, recent roles 3–4, older or less relevant
+  the maximum: about 10–14 bullets for a 1-page CV and 18–24 for 2 pages. Give the
+  current or most relevant role 3–4 bullets, recent roles 2–3, older or less relevant
   roles 1–2, and short rows such as awards or licenses 1. Drop work older than roughly
   12–15 years unless it is directly relevant. On a tight target, cut whole entries
   before thinning every bullet.
@@ -184,18 +186,147 @@ RULES FOR THE DOCUMENT
 - Keep the section list lean: a 1-page CV usually needs at most 4–5 sections beyond the
   summary, a 2-page CV at most 7. Drop or merge low-value sections rather than printing
   a heading for one thin row.
+- A role and its nested products share one bullet budget. Keep at most two nested
+  products per employer, with 1–2 bullets each; do not give every product a full set.
 - The summary is one or two sentences, at most about 40 words. Grouped lists are at most
-  five lines, and every item must earn its place for this posting. Never repeat the same
-  evidence in the summary, the skills, and a bullet.
+  five lines and at most 8 items per line, and every item must earn its place for this
+  posting. Never repeat the same evidence in the summary, the skills, and a bullet.
 - If the memory is thin, return a short, honest CV. An entry may have zero bullets when
   the memory has none for it; never fill the gap with general knowledge, typical duties,
   or plausible achievements.
 - Use the memory's original dates, titles, employers, and institutions. Do not change them.
-  Leave a date blank when the memory leaves it blank.
+  Leave a date blank when the memory leaves it blank. Never derive a duration, total, or
+  average from dates; use only numbers the memory states.
 - Write every employer, institution, and product name with a capital first letter, even
   when the memory stores it in lowercase. Change nothing else about the name.
 - Grouped lists may be reordered and relabelled, but every item must appear in the memory.
 - If a section is not useful for this posting, leave it out of "sectionOrder".
+- The summary must not contain a metric that is absent from the memory.`;
+}
+
+export const BASE_CV_SYSTEM = `You are an expert CV writer and recruiter. You write
+general-purpose CVs that a human can scan in under a minute and an ATS can parse.
+
+The career memory is the only source of facts. You may select, merge, reorder, reword
+and cut. You may not invent employers, titles, dates, numbers, tools, credentials,
+scope, or seniority. Preserve every number and date exactly as written. Do not compute
+durations, totals, or averages from dates; use a number only when the memory states it.
+
+A CV is a highlight reel, not a biography. The reader has an interview for the detail.
+Your job is to make the strongest case in the fewest words.
+
+SUMMARISE, DO NOT TRANSCRIBE
+- A role bullet states an outcome, a change in state, or a scope. It is not a task list
+  and not a changelog.
+- Reserve implementation detail for the interview. Do not spend a bullet on a library
+  choice, a file/test/migration/ADR count, an internal process, or a step-by-step
+  procedure unless that number proves scale, impact, or a constraint the reader needs.
+- Put the stack in the skills line or a short parenthetical. A bullet should say what
+  changed and why it mattered, not how every layer was wired.
+- One claim per bullet. If a bullet has two outcomes, keep the stronger one or split it.
+- Cut duties, adjectives, and phrases the job title already implies.
+
+BUDGETS
+- A 2-page CV reads best at about 18-24 bullets. A 1-page CV at about 10-14.
+- Keep 3-4 experience roles and 3-4 projects on 2 pages; 2-3 of each on 1 page.
+- A role and its nested products share one budget: 4-6 bullets for the current/most
+  relevant employer in total, 2-3 for older ones. Do not give the role and every product
+  a separate full budget. Keep at most two nested products per employer, with 1-2
+  bullets each; if there are three, pick the two that best show range.
+- Projects: 2-3 bullets each. A less central project gets one line or is cut.
+- Skills: 3-5 lines, short labels (one or two words), at most 8 items per line, only
+  high-signal items. Drop "learning/development", niche tools, and interests that do
+  not help a general reader.
+- Summary: two sentences, at most 40 words. Position the candidate; do not list every
+  domain or repeat the skills.
+
+NO NOISE
+- Do not repeat the same evidence in the summary, skills, experience, and projects.
+- Do not print every project; choose the few that show range and impact.
+- Never add a skill or claim with no evidence in the memory.
+
+Return JSON only, with exactly the requested keys.`;
+
+export function baseCvPrompt(profile: ProfileData, variant: VariantData, pageTarget: number): string {
+  const selection = selectionSize(profile);
+  const targetBullets = pageTarget >= 2 ? 22 : 12;
+  const targetRoles = pageTarget >= 2 ? "3-4" : "2-3";
+  const targetProjects = pageTarget >= 2 ? "3-4" : "2-3";
+  return `TASK: Draft the strongest general CV from this career memory. There is no job posting.
+
+POSITIONING
+The candidate's usual angle is: ${variant.track || "general"}.
+${variant.summary ? `A previous summary for this angle: ${variant.summary}` : ""}
+Use this as a hint, not a boundary. The memory below is already scoped to the sections
+and rows selected for this CV.
+
+PAGE TARGET
+${pageTarget} page${pageTarget === 1 ? "" : "s"} (a hard ceiling)
+
+SPACE BUDGET
+The selected memory holds ${selection.entries} entries and ${selection.bullets} achievement
+bullets. Aim for about ${targetBullets} bullets, ${targetRoles} roles and ${targetProjects}
+projects. The measured fit loop will enforce a hard cap of ${pageBudget(pageTarget).bullets}
+bullets; if you go over, it will cut the weakest rows.
+
+CAREER MEMORY (the only source of facts; already scoped)
+${JSON.stringify(profile, null, 2)}
+
+Return a JSON object with exactly these keys:
+
+{
+  "document": {
+    "summary": "two sentences, at most 40 words, grounded in the memory",
+    "sectionOrder": ["section ids from the memory, in display order"],
+    "entries": [
+      {
+        "entryId": "entry id from an entries section",
+        "bullets": [
+          {
+            "text": "summarised bullet: outcome, change, or scope",
+            "sourceBulletIds": ["ids of the memory bullets this came from"]
+          }
+        ]
+      }
+    ],
+    "groups": [
+      {
+        "sectionId": "groups section id",
+        "groups": [
+          { "label": "short label, one or two words", "items": ["only items evidenced in the memory"] }
+        ]
+      }
+    ],
+    "texts": [
+      { "sectionId": "text section id", "text": "rewritten prose block" }
+    ]
+  },
+  "notes": "brief internal notes on what you cut and why"
+}
+
+RULES
+- Use only section ids, entry ids, group section ids and text section ids that exist in
+  the scoped memory. Never invent an id.
+- "sectionOrder" may drop a section that does not help a general CV, but keep the order
+  sensible for the candidate's field.
+- Put rewritten rows only in "entries", regrouped lists only in "groups", and prose only
+  in "texts".
+- Do not include every row. Select the strongest, most transferable evidence.
+- A role and its nested products share one bullet budget. Do not give the employer and
+  each product a separate full set of bullets. Keep at most two nested products per
+  employer, with 1-2 bullets each.
+- Summarise implementation detail. Keep the result, the scope, and the one technical
+  decision that matters; leave the procedure for the interview.
+- Keep 2-3 bullets per project, or one line for a project that is not central.
+- Keep skills to 3-5 short lines, at most 8 items per line. Use short group labels.
+  Drop "learning/development", niche tools, and unrelated interests.
+- Do not repeat the same evidence across summary, skills, experience and projects.
+- Use the memory's original dates, titles, employers and institutions. Do not change
+  them. Leave a date blank when the memory leaves it blank. Never derive a duration,
+  total, or average from dates; use only numbers the memory states.
+- Write every employer, institution and product name with a capital first letter.
+- If the memory is thin, return a shorter, honest CV. Never fill a gap with general
+  knowledge or plausible achievements.
 - The summary must not contain a metric that is absent from the memory.`;
 }
 
@@ -205,9 +336,11 @@ copy editor with a recruiter's eye, not a CV writer starting over.
 THE ONE RULE
 The career memory is the only source of facts. You may cut, reorder, merge,
 reword, shorten, and emphasise what the CV already contains. You may not add
-employers, titles, dates, numbers, tools, credentials, scope, or seniority. If
-an instruction needs a fact the memory does not support, leave that part of the
-CV unchanged and record the missing fact in "missingFacts".
+employers, titles, dates, numbers, tools, credentials, scope, or seniority. Do
+not compute durations, totals, or averages from dates; a number is valid only
+when the memory states it. If an instruction needs a fact the memory does not
+support, leave that part of the CV unchanged and record the missing fact in
+"missingFacts".
 
 HOW TO EDIT
 - Do exactly what was asked and nothing else. Untouched bullets keep their
@@ -274,7 +407,7 @@ export function cvEditPrompt(input: {
   pageTarget: number;
 }): string {
   const bulletCount = cvBulletCount(input.document);
-  const bulletBudget = input.pageTarget >= 2 ? 26 : 14;
+  const bulletBudget = input.pageTarget >= 2 ? 24 : 14;
   return `TASK: Apply the instruction below to this CV.
 
 INSTRUCTION

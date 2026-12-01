@@ -43,6 +43,7 @@ src/app/api/             profile, variants, jobs, documents, cover-letter
 src/lib/profile.ts       zod schema for the memory; normalizeProfileData migrates old JSON
 src/lib/base-cv.ts       ensure the one canonical base CV; import reset; re-exports page target
 src/lib/page-target.ts   infer 1/2 pages from the memory's years of evidence
+src/lib/ai/curate.ts     base/angle drafting from a scoped memory, with high-signal caps
 src/lib/cv-document.ts   profile + tailored result (optional angle prior) -> CvDocument
 src/lib/cv-edit.ts       CvDocument + model edit -> merged CvDocument (pins identity and user pins)
 src/lib/cv-refine.ts     deterministic pin / exclude / emphasise controls on a CvDocument
@@ -112,6 +113,17 @@ drizzle/                 migrations; the container applies them on start
   unique index enforces it; `ensureBaseVariant` creates or repairs it lazily. A full
   import resets it to the new memory. The base is permanent (`DELETE` refuses it) and
   the bulk angle delete must exclude it.
+- **Base and angle builds are curated, not dumped.** `curateBaseCv` receives only the
+  variant's selected sections/rows (`scopeProfileForVariant`), not the full memory, and
+  writes a general-CV draft. Deterministic caps keep it high-signal: 4 bullets per role,
+  2 per project-section row, 1 per nested product, at most two nested products, and 5
+  skill lines of 8 items. Tailoring is different: it deliberately sees the full memory
+  with the angle as a soft prior.
+- **Reserve implementation detail for the interview.** The base and tailoring briefs
+  keep outcomes, scope, and the one technical decision that mattered. Library choices,
+  file/test/migration/ADR counts, internal process, and step-by-step procedure are
+  omitted unless the number proves scale or impact. Never derive a duration or total
+  from dates; the truthfulness check now covers decimals.
 - **Every new document kind** needs: a preamble (or reuse one), a renderer, storage
   in `documents` with a distinct `kind`, a filter wherever documents are listed, and
   a decision on whether it stores an editable source for prompt edits (CVs use

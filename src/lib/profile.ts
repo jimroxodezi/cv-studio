@@ -227,6 +227,14 @@ export const tailorResultSchema = z.object({
 
 export type TailorResult = z.infer<typeof tailorResultSchema>;
 
+/** A general (base or angle) CV draft: the same document shape, no job analysis. */
+export const baseCvResultSchema = z.object({
+  document: tailoredDocumentSchema,
+  notes: cappedString(4000),
+});
+
+export type BaseCvResult = z.infer<typeof baseCvResultSchema>;
+
 /**
  * A cover letter kept as text, so it stays editable and can be recompiled
  * without another model call. The internal fields are never printed.

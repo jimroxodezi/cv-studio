@@ -74,7 +74,13 @@ function claims(text: string): string[] {
   const found = text.match(CLAIM_PATTERN) ?? [];
   return found
     .map((claim) => claim.replace(/,/g, ""))
-    .filter((claim) => /\d{2,}/.test(claim) || claim.includes("%") || claim.endsWith("+"));
+    // Two-digit numbers, percentages and "+" claims are the usual cases.
+    // Decimals matter too: "5.5 months" is a derived fact even though it has
+    // only one digit before the point.
+    .filter(
+      (claim) =>
+        /\d{2,}/.test(claim) || claim.includes("%") || claim.endsWith("+") || /\d\.\d/.test(claim),
+    );
 }
 
 function profileCorpus(profile: ProfileData): string {
@@ -275,7 +281,7 @@ export function atsWarnings(pageCount: number, atsText: string, target: number):
   // not forced to one page. Say so plainly instead of reporting a failure.
   if (pageCount > target) {
     warnings.push(
-      `This CV runs to ${pageCount} pages against a ${target}-page target. That is fine when the extra page carries real content; cut anything that is not earning its place.`,
+      `This CV is ${pageCount} pages against a ${target}-page target. If the extra page is only a short section, cut or merge it; keep it only if it carries evidence the reader needs.`,
     );
   }
   if (atsText.length < 300) {

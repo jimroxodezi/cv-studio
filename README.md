@@ -7,8 +7,9 @@ public job board.
 
 - **Career memory** — a structured, editable source of truth built from a pasted
   dump, PDF, DOCX, or manual entry.
-- **Base CV** — one canonical general CV generated from the whole memory,
-  editable by prompt, pin/exclude controls, or direct section changes.
+- **Base CV** — one canonical general CV generated from the whole memory and
+  summarised for high signal, then editable by prompt, pin/exclude controls, or
+  direct section changes. Implementation detail is left for the interview.
 - **Applications** — paste a posting or a link. The studio selects from the full
   memory, gets keyword coverage and gaps, rewrites bullets, and compiles a PDF
   plus the `.tex` source. The page target belongs to the application. Every

@@ -81,7 +81,10 @@ function capitaliseName(value: string): string {
 }
 
 function dateRange(start: string, end: string, current: boolean): string {
-  const final = current ? "Present" : end;
+  // A stale `current: true` on an education row used to print "Present" even
+  // when the memory also carried a real end date. Trust the written end date;
+  // "Present" is only for an open-ended row with no end.
+  const final = current && !end.trim() ? "Present" : end;
   return [start, final].filter(Boolean).join(" -- ");
 }
 

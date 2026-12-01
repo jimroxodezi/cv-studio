@@ -17,7 +17,7 @@ type BuildResult = {
 };
 
 function dateRange(start: string, end: string, current: boolean): string {
-  return [start, current ? "Present" : end].filter(Boolean).join(" – ");
+  return [start, current && !end.trim() ? "Present" : end].filter(Boolean).join(" – ");
 }
 
 function sectionIdsOf(section: ProfileSection): string[] {

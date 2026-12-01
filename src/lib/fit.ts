@@ -15,11 +15,11 @@ import { editCv } from "@/lib/ai/edit";
 export const MAX_TRIM_PASSES = 4;
 
 /**
- * A last page with fewer lines than this is treated as an accidental spill
- * rather than a deliberate second page: roughly a fifth of a full page at the
- * body size. Standard CV guidance is to remove a last page that is 30% full or
- * less; a fifth is conservative enough to leave a genuinely balanced two-page
- * CV alone.
+ * A last page under about a fifth of a page is an accidental spill rather than
+ * a deliberate second page. Do not raise this to a third of a page: a 16-line
+ * second page can be a legitimate, balanced two-page CV, and trimming it to one
+ * page would throw away real evidence. The page-count ceiling and the bullet /
+ * group budgets are what catch a three-page draft.
  */
 export const ORPHAN_MAX_LINES = 12;
 
@@ -45,11 +45,11 @@ export function isLengthInstruction(instruction: string): boolean {
 
 /**
  * Achievement bullets a target can carry before the CV starts reading as a
- * list of duties. Derived from the usual 4–6 per recent role, 2–4 for older
+ * list of duties. Derived from the usual 3–4 per recent role, 2–3 for older
  * roles, and two to four roles per page.
  */
 export function bulletBudget(pageTarget: number): number {
-  return pageTarget >= 2 ? 26 : 14;
+  return pageTarget >= 2 ? 24 : 14;
 }
 
 /**
@@ -58,12 +58,12 @@ export function bulletBudget(pageTarget: number): number {
  * only clear overruns, not a deliberately full page.
  */
 export function entryBudget(pageTarget: number): number {
-  return pageTarget >= 2 ? 14 : 8;
+  return pageTarget >= 2 ? 12 : 7;
 }
 
 /** Grouped lists (skills, languages) print one line each. */
 export function groupBudget(pageTarget: number): number {
-  return pageTarget >= 2 ? 8 : 5;
+  return pageTarget >= 2 ? 5 : 4;
 }
 
 export type FitOutcome = {
@@ -214,7 +214,7 @@ function fitInstruction(issues: FitIssue[], pins?: CvDocument["pins"]): string {
     ...issues.map((issue) => issue.line),
     "Cut whole sections, entries, nested projects, and bullets that least support this application, weakest first.",
     "A bullet is weak when it restates a duty the job title implies, carries no result or scope, repeats evidence already on the page, or belongs to an older or less relevant role.",
-    "Keep 4–6 bullets for the current or most relevant role, 3–4 for recent roles, and 1–2 for older ones.",
+    "Keep 3–4 bullets for the current or most relevant role, 2–3 for recent roles, and 1–2 for older ones.",
     "Do not shrink wording, spacing, or margins to fake the fit, and do not invent, merge, or pad facts.",
   ];
 

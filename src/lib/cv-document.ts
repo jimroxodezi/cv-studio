@@ -25,6 +25,33 @@ export function defaultSectionIds(profile: ProfileData): string[] {
   return profile.sections.map((section) => section.id);
 }
 
+/**
+ * The part of the memory a base CV or angle is allowed to draw from. Base and
+ * angle builds are curated, but curation must respect the user's selection on
+ * that page: only these sections and rows are visible to the model. Tailoring
+ * is different — it deliberately sees the full memory with the angle as a hint.
+ */
+export function scopeProfileForVariant(profile: ProfileData, variant: VariantData): ProfileData {
+  const byId = new Map(profile.sections.map((section) => [section.id, section]));
+  const selected = new Set(variant.entryIds);
+
+  const sections = variant.sectionIds
+    .map((id) => byId.get(id))
+    .filter((section): section is ProfileSection => Boolean(section))
+    .map((section): ProfileSection | null => {
+      if (section.kind === "text") return section.text.trim() ? section : null;
+      if (section.kind === "groups") {
+        const groups = section.groups.filter((group) => selected.has(group.id));
+        return groups.length ? { ...section, groups } : null;
+      }
+      const entries = section.entries.filter((entry) => selected.has(entry.id));
+      return entries.length ? { ...section, entries } : null;
+    })
+    .filter((section): section is ProfileSection => Boolean(section));
+
+  return { ...profile, sections };
+}
+
 export function defaultEntryIds(profile: ProfileData): string[] {
   return profile.sections.flatMap(sectionEntryIds);
 }

@@ -1,9 +1,10 @@
 import type { NextRequest } from "next/server";
-import { assertSameOrigin, handleError, json } from "@/lib/api";
+import { assertSameOrigin, error, handleError, json } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
 import { createDocument } from "@/lib/documents";
 import { ensureProfile, getOwnedVariant } from "@/lib/guards";
-import { buildVariantDocument, variantToData } from "@/lib/cv-document";
+import { scopeProfileForVariant, variantToData } from "@/lib/cv-document";
+import { curateBaseCv } from "@/lib/ai/curate";
 import { atsWarnings } from "@/lib/truthfulness";
 import { fitToTarget } from "@/lib/fit";
 
@@ -20,15 +21,23 @@ export async function POST(request: NextRequest, { params }: Params) {
     const variant = await getOwnedVariant(user.id, id);
     const profile = await ensureProfile(user);
     const data = variantToData(variant);
-    const doc = buildVariantDocument(profile, data);
+    const scoped = scopeProfileForVariant(profile, data);
+    if (!scoped.sections.length) {
+      return error("Select at least one section or row before building this CV.", 400);
+    }
+
+    // A base/angle build is a drafting pass, not a memory dump: the model
+    // selects and summarises the strongest evidence inside the selected scope.
+    const curated = await curateBaseCv({ user, profile: scoped, variant: data });
     const fit = await fitToTarget({
       user,
-      profile,
-      document: doc,
+      profile: scoped,
+      document: curated.document,
       pageTarget: data.options.pageTarget,
       enforceTarget: true,
     });
     const warnings = [
+      ...curated.warnings,
       ...fit.trimWarnings,
       ...fit.compiled.warnings,
       ...atsWarnings(fit.compiled.pageCount, fit.compiled.atsText, data.options.pageTarget),
@@ -44,7 +53,12 @@ export async function POST(request: NextRequest, { params }: Params) {
       warnings,
       // The structured source is what prompt edits operate on; without it,
       // an edit would have to guess what the PDF was built from.
-      meta: { track: variant.track, target: data.options.pageTarget, document: fit.document },
+      meta: {
+        track: variant.track,
+        model: curated.model,
+        target: data.options.pageTarget,
+        document: fit.document,
+      },
     });
 
     return json({

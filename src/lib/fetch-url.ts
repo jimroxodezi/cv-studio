@@ -125,12 +125,20 @@ async function fetchPage(url: URL): Promise<FetchedPage> {
   );
 }
 
+/** Titles that name the page type instead of the job; the heading is better. */
+const GENERIC_TITLES =
+  /^(job|jobs|job description|job details|job posting|job opening|position|opening|apply|home|careers?|untitled)$/i;
+
 function pickTitle($: cheerio.CheerioAPI): string {
-  const og = $("meta[property='og:title']").attr("content");
-  if (og?.trim()) return og.trim();
-  const h1 = $("h1").first().text().trim();
-  if (h1) return h1;
-  return ($("title").first().text() || "").trim();
+  const normalise = (value: string | undefined) => (value || "").replace(/\s+/g, " ").trim();
+  const og = normalise($("meta[property='og:title']").attr("content"));
+  const pageTitle = normalise($("title").first().text());
+  const headings = $("h1, h2")
+    .map((_, element) => normalise($(element).text()))
+    .get()
+    .filter(Boolean);
+  const candidates = [og, ...headings, pageTitle];
+  return candidates.find((value) => !GENERIC_TITLES.test(value)) || candidates.find(Boolean) || "";
 }
 
 /**
@@ -306,8 +314,20 @@ export async function fetchJobDescription(input: string): Promise<{ title: strin
 
   const html = (await response.text()).slice(0, MAX_BYTES);
   const $ = cheerio.load(html);
-  $("script, style, noscript, svg, nav, footer, header, form, iframe, aside, [role='navigation']").remove();
+
+  // Read the title before stripping chrome: on some sites the only <h1> lives
+  // inside a <header>.
   const title = pickTitle($).slice(0, 300);
+
+  // Never drop every <form>: ASP.NET WebForms puts the whole body inside one.
+  // A form that holds most of the page is layout; a small one is a search box,
+  // a newsletter signup or a self-identification questionnaire.
+  $("script, style, noscript, svg, nav, footer, header, iframe, aside, [role='navigation'], input, select, textarea, button").remove();
+  const bodyLength = $("body").text().trim().length;
+  $("form").each((_, element) => {
+    const form = $(element);
+    if (form.text().trim().length * 2 < bodyLength) form.remove();
+  });
 
   if (jobId) {
     const board = ashbyBoard(finalUrl, html);

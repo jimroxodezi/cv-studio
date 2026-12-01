@@ -7,6 +7,7 @@ import { ensureProfile } from "@/lib/guards";
 import { suggestPageTarget } from "@/lib/base-cv";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { NewJobForm } from "@/components/new-job-form";
+import { DeleteJobButton } from "@/components/delete-job-button";
 
 export const dynamic = "force-dynamic";
 
@@ -71,9 +72,12 @@ export default async function JobsPage({
                       {job.analysis?.track ? ` · ${job.analysis.track}` : ""}
                     </p>
                   </div>
-                  <Link href={`/jobs/${job.id}`} className="btn-secondary">
-                    Open
-                  </Link>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link href={`/jobs/${job.id}`} className="btn-secondary">
+                      Open
+                    </Link>
+                    <DeleteJobButton jobId={job.id} />
+                  </div>
                 </div>
               </Card>
             ))

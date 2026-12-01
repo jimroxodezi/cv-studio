@@ -5,6 +5,7 @@ import { ensureProfile, getOwnedVariant } from "@/lib/guards";
 import { variantToData } from "@/lib/cv-document";
 import { PageHeader } from "@/components/ui";
 import { VariantEditor } from "@/components/variant-editor";
+import { DeleteAngleButton } from "@/components/delete-angle-button";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,7 @@ export default async function VariantPage({ params }: { params: Promise<{ id: st
             <Link href={`/jobs?fromVariant=${variant.id}`} className="btn-primary">
               Tailor a job
             </Link>
+            <DeleteAngleButton variantId={variant.id} redirect label="Delete angle" className="btn-danger" />
           </>
         }
       />

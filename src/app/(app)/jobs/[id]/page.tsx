@@ -6,6 +6,7 @@ import { documents, variants } from "@/lib/db/schema";
 import { getOwnedJob } from "@/lib/guards";
 import { PageHeader } from "@/components/ui";
 import { JobWorkspace } from "@/components/job-workspace";
+import { DeleteJobButton } from "@/components/delete-job-button";
 import type { LetterVersion } from "@/components/cover-letter-panel";
 
 export const dynamic = "force-dynamic";
@@ -60,6 +61,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
                 Saved angle
               </Link>
             ) : null}
+            <DeleteJobButton jobId={job.id} redirect label="Delete application" className="btn-danger" />
           </>
         }
       />

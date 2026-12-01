@@ -8,6 +8,7 @@ import { ensureBaseVariant } from "@/lib/base-cv";
 import { profileHasContent } from "@/lib/profile";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 import { NewVariantForm } from "@/components/new-variant-form";
+import { DeleteAngleButton } from "@/components/delete-angle-button";
 
 export const dynamic = "force-dynamic";
 
@@ -81,9 +82,12 @@ export default async function VariantsPage() {
                       {variant.updatedAt.toLocaleDateString()}
                     </p>
                   </div>
-                  <Link href={`/variants/${variant.id}`} className="btn-secondary">
-                    Open
-                  </Link>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link href={`/variants/${variant.id}`} className="btn-secondary">
+                      Open
+                    </Link>
+                    <DeleteAngleButton variantId={variant.id} />
+                  </div>
                 </div>
               </Card>
             ))

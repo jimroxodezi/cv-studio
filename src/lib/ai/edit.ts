@@ -30,6 +30,8 @@ export async function editCv(options: {
   instruction: string;
   pageCount: number;
   pageTarget: number;
+  /** Prompt edits may pull a missing section/row from the memory. */
+  allowAdditions?: boolean;
 }): Promise<EditCvOutcome> {
   const config = resolveProvider(options.user);
   await assertGenerationQuota(options.user.id, config.usedServerKey);
@@ -42,17 +44,25 @@ export async function editCv(options: {
     validate: (value) => cvEditSchema.parse(value),
   });
 
-  const merged = applyCvEdit(options.document, edit, options.profile);
+  const merged = applyCvEdit(options.document, edit, options.profile, {
+    allowAdditions: options.allowAdditions,
+  });
   const warnings = findTextWarnings(options.profile, editedTexts(merged.document));
 
-  // A model that offered "Added Kubernetes to your skills" must not keep that
-  // line when the merge refused the item; the change list has to describe the
-  // CV the user is about to see.
-  const dropped = merged.droppedItems.map((item) => item.toLowerCase());
+  // A model that offered "Added Kubernetes to your skills" or "Added Cedar"
+  // must not keep that line when the merge refused it; the change list has to
+  // describe the CV the user is about to see.
+  const refused = [
+    ...merged.refused,
+    ...merged.droppedItems,
+    ...edit.missingFacts,
+  ]
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
   const changes = edit.changes
     .map((change) => change.trim())
     .filter(Boolean)
-    .filter((change) => !dropped.some((item) => change.toLowerCase().includes(item)))
+    .filter((change) => !refused.some((item) => change.toLowerCase().includes(item)))
     .slice(0, 6);
 
   if (merged.droppedItems.length) {
@@ -60,12 +70,19 @@ export async function editCv(options: {
       `Left ${merged.droppedItems.map((item) => `“${item}”`).join(", ")} off the CV: not in your career memory.`,
     );
   }
+  if (edit.missingFacts.length) {
+    changes.unshift(
+      `Left ${edit.missingFacts.slice(0, 3).map((item) => `“${item}”`).join(", ")} off the CV: not in your career memory.`,
+    );
+  }
+
+  const finalChanges = [...new Set(changes)].slice(0, 6);
 
   await recordUsage(options.user.id, "edit", config.model, config.usedServerKey);
 
   return {
     document: merged.document,
-    changes: merged.changed ? (changes.length ? changes.slice(0, 6) : ["Edited the CV."]) : [],
+    changes: merged.changed ? (finalChanges.length ? finalChanges : ["Edited the CV."]) : [],
     notes: merged.notes.join("\n"),
     warnings,
     model: config.model,

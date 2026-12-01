@@ -198,7 +198,11 @@ export function CvEditPanel({
           {outcome ? (
             <div className="mt-4 rounded-xl border border-stone-200 bg-stone-50 p-3">
               <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
-                {outcome.changes.length ? "What the editor did" : "No change made"}
+                {outcome.changes.length
+                  ? "What the editor did"
+                  : outcome.notes
+                    ? "No visible change — see notes"
+                    : "No change made"}
               </p>
               {outcome.changes.length ? (
                 <ul className="mt-1.5 list-disc space-y-1 pl-4 text-sm leading-relaxed text-stone-700">

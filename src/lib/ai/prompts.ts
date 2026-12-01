@@ -214,7 +214,10 @@ HOW TO EDIT
   wording, word for word. This is an edit, not a rewrite.
 - Return the complete CV in display order, not a diff.
 - Keep every section id and entry id you keep. Never invent an id. Dropping a
-  section or an entry from the response is how you remove it.
+  section or an entry from the response is how you remove it. A prompt edit may
+  also add a section or row that exists in the career memory but is missing from
+  the current CV: use the memory's id, and the merge fills its heading, employer,
+  dates and location from the memory.
 - Section titles may be reworded when the instruction asks. Entry headings,
   employers, dates, and locations are fixed; return only each entry's id and
   its bullets.
@@ -232,7 +235,9 @@ HOW TO EDIT
   relevant role. Cut those before touching strong evidence.
 - Pinned sections and rows must stay. Cut unpinned content first; never remove a
   pinned item to meet a length target.
-- Never add a section or a row that is not already in the CV.
+- Never add a section or a row that is not in the career memory. If the
+  instruction asks for something the memory does not contain, put its exact
+  name in "missingFacts" and do not describe it as added in "changes".
 - If the instruction is ambiguous, make the smallest reasonable change and say
   what you assumed in "notes".
 
@@ -247,6 +252,20 @@ OUTPUT
 
 Return JSON only.`;
 
+function cvBulletCount(document: CvDocument): number {
+  let total = 0;
+  for (const section of document.sections) {
+    if (section.kind !== "entries") continue;
+    for (const entry of section.entries) {
+      total += entry.bullets.filter((bullet) => bullet.text.trim()).length;
+      for (const project of entry.projects ?? []) {
+        total += project.bullets.filter((bullet) => bullet.text.trim()).length;
+      }
+    }
+  }
+  return total;
+}
+
 export function cvEditPrompt(input: {
   profile: ProfileData;
   document: CvDocument;
@@ -254,6 +273,8 @@ export function cvEditPrompt(input: {
   pageCount: number;
   pageTarget: number;
 }): string {
+  const bulletCount = cvBulletCount(input.document);
+  const bulletBudget = input.pageTarget >= 2 ? 26 : 14;
   return `TASK: Apply the instruction below to this CV.
 
 INSTRUCTION
@@ -267,6 +288,12 @@ When the instruction is about length or fit, that target is a hard ceiling: cut 
 sections, entries, and bullets (weakest first) until it fits. Do not shrink wording,
 spacing, or margins to fake it, and do not invent facts to keep a bullet alive.
 
+BULLET BUDGET
+The current CV carries ${bulletCount} achievement bullets. A ${input.pageTarget}-page CV
+reads best at ${bulletBudget} or fewer. If the instruction adds content, you must cut
+the weakest existing bullets so the result stays within that budget. Do not claim the
+CV fits while leaving it over budget.
+
 PINNED CONTENT (never remove these)
 Sections: ${input.document.pins?.sectionIds.join(", ") || "(none)"}
 Rows: ${input.document.pins?.entryIds.join(", ") || "(none)"}
@@ -276,8 +303,14 @@ item and explain the conflict in "notes".
 CAREER MEMORY (the only source of facts)
 ${JSON.stringify(input.profile, null, 2)}
 
-CURRENT CV (edit this, keep its ids)
+CURRENT CV (edit this; ids may come from the CV or the career memory)
 ${JSON.stringify(input.document, null, 2)}
+
+If the instruction asks to add a section or row that exists in the career memory
+but is missing from the CV, include it with the memory's id. The merge fills its
+heading, employer, dates, location and projects from the memory; you only supply
+its bullets. Do not invent an id. If the requested item is not in the memory, put
+its exact name in "missingFacts" and leave it out.
 
 Return a JSON object with exactly these keys:
 
@@ -285,9 +318,9 @@ Return a JSON object with exactly these keys:
   "summary": "the summary after the edit; unchanged if the edit did not touch it",
   "sections": [
     {
-      "id": "section id from the CV above",
+      "id": "section id from the CV above or the career memory",
       "title": "section title as it should print",
-      "entries": [{ "id": "entry id", "bullets": ["bullet text", "..."], "projects": [{ "id": "project id", "bullets": ["..."] }] }],
+      "entries": [{ "id": "entry id from the CV above or the career memory", "bullets": ["bullet text", "..."], "projects": [{ "id": "project id", "bullets": ["..."] }] }],
       "groups": [{ "label": "group label", "items": ["item", "..."] }],
       "text": "prose, for text sections only; empty otherwise"
     }

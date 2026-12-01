@@ -80,7 +80,7 @@ function baseUrlFor(provider: ProviderId): string {
  * request well below the route budget; the user can retry, and the fit loop has
  * its own wall-clock budget. Configurable for unusually slow providers.
  */
-const PROVIDER_TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS || "90000");
+const PROVIDER_TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS || "60000");
 
 function providerTimeout(): AbortSignal {
   return AbortSignal.timeout(PROVIDER_TIMEOUT_MS);

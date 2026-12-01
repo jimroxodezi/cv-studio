@@ -10,7 +10,7 @@ import { ensureProfile } from "@/lib/guards";
 import { sourceDocument } from "@/lib/document-source";
 import { pageTargetFor } from "@/lib/document-target";
 import { atsWarnings } from "@/lib/truthfulness";
-import { fitToTarget } from "@/lib/fit";
+import { fitToTarget, isLengthInstruction } from "@/lib/fit";
 import { editCv } from "@/lib/ai/edit";
 
 export const maxDuration = 300;
@@ -46,6 +46,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       return error("Cover letters are edited in the cover letter panel.", 400);
     }
 
+    const startedAt = Date.now();
     const profile = await ensureProfile(user);
     const original = await sourceDocument(source, profile);
     const meta = (source.meta ?? {}) as DocumentMeta;
@@ -58,6 +59,9 @@ export async function POST(request: NextRequest, { params }: Params) {
       instruction: body.instruction,
       pageCount: source.pageCount,
       pageTarget,
+      // A prompt edit may add a missing section or row from the memory, e.g.
+      // "add my Volunteering section". Invented facts are still refused.
+      allowAdditions: true,
     });
 
     // Nothing visible changed: keep the version count down and explain why.
@@ -73,16 +77,22 @@ export async function POST(request: NextRequest, { params }: Params) {
       });
     }
 
-    // The prompt edit is the edit. Do not spend four more model calls trying
-    // to auto-trim the result: compile it, keep the user's instruction, and
-    // warn if it still runs past the target. This is the difference between a
-    // 10-second edit and a multi-minute one.
+    // A prompt edit is the edit, not a four-pass auto-fit loop. If the
+    // instruction explicitly talked about pages or length, allow exactly one
+    // trim pass so "stay within two pages" is honoured without turning every
+    // edit into a multi-minute wait.
+    const lengthInstruction = isLengthInstruction(body.instruction);
+    // If the first model call was already slow, skip the optional trim pass
+    // rather than risk a browser timeout. The warnings still report the fit.
+    const budgetLeft = Date.now() - startedAt < 45_000;
     const fit = await fitToTarget({
       user,
       profile,
       document: edited.document,
       pageTarget,
-      enforceTarget: false,
+      enforceTarget: lengthInstruction && budgetLeft,
+      maxPasses: 1,
+      maxTotalMs: 60_000,
     });
     const warnings = [
       ...new Set([

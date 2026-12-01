@@ -23,6 +23,26 @@ export const MAX_TRIM_PASSES = 4;
  */
 export const ORPHAN_MAX_LINES = 12;
 
+/** Rough detection for instructions whose target is page length. */
+export function isLengthInstruction(instruction: string): boolean {
+  const text = instruction.toLowerCase();
+  return (
+    /\bpages?\b/.test(text) ||
+    /\bfit\b/.test(text) ||
+    /\bshort(er|en)?\b/.test(text) ||
+    /\blength\b/.test(text) ||
+    /\btight(er|en)?\b/.test(text) ||
+    /\btrim\b/.test(text) ||
+    /\bcut down\b/.test(text) ||
+    /\bshrink\b/.test(text) ||
+    /\bcondense\b/.test(text) ||
+    /\bconcise\b/.test(text) ||
+    /\bcompact\b/.test(text) ||
+    /\bdense\b/.test(text) ||
+    /\bsqueeze\b/.test(text)
+  );
+}
+
 /**
  * Achievement bullets a target can carry before the CV starts reading as a
  * list of duties. Derived from the usual 4–6 per recent role, 2–4 for older
@@ -231,6 +251,8 @@ export async function fitToTarget(options: {
   enforceTarget: boolean;
   /** Hard wall-clock budget for automatic trimming, in milliseconds. */
   maxTotalMs?: number;
+  /** Cap the passes for a prompt edit that explicitly asked about length. */
+  maxPasses?: number;
 }): Promise<FitOutcome> {
   let document = options.document;
   const trimChanges: string[] = [];
@@ -239,10 +261,11 @@ export async function fitToTarget(options: {
   let passes = 0;
   const startedAt = Date.now();
   const maxTotalMs = options.maxTotalMs ?? 180_000;
+  const maxPasses = options.maxPasses ?? MAX_TRIM_PASSES;
 
   while (
     options.enforceTarget &&
-    passes < MAX_TRIM_PASSES &&
+    passes < maxPasses &&
     Date.now() - startedAt < maxTotalMs
   ) {
     const bulletCount = countBullets(document);

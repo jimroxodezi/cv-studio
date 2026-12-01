@@ -126,6 +126,8 @@ export type MergeResult = {
   notes: string[];
   /** Items the model tried to add that the memory does not contain. */
   droppedItems: string[];
+  /** Section labels, row ids and items the merge refused. */
+  refused: string[];
   /** True when the merged document differs from the source. */
   changed: boolean;
 };
@@ -195,10 +197,29 @@ function textSignature(document: CvDocument): string {
  * Folds the model's edit into the source document. Sections and entries the
  * model dropped are dropped here too (that is how "remove the oldest role"
  * works); anything it invented is discarded, because every kept entry is
- * looked up by id and copied from the source.
+ * looked up by id and copied from the memory.
+ *
+ * When `allowAdditions` is true (prompt edits), a section or row that exists
+ * in the career memory but is missing from this CV may be pulled in. Automatic
+ * trim passes leave it false, so a trim cannot re-add what it just cut.
  */
-export function applyCvEdit(source: CvDocument, edit: CvEdit, profile: ProfileData): MergeResult {
+export function applyCvEdit(
+  source: CvDocument,
+  edit: CvEdit,
+  profile: ProfileData,
+  options: { allowAdditions?: boolean } = {},
+): MergeResult {
+  const allowAdditions = options.allowAdditions === true;
   const sourceSections = new Map(source.sections.map((section) => [section.id, section]));
+  const profileSections = new Map(profile.sections.map((section) => [section.id, section]));
+  const memoryEntries = new Map<string, { sectionId: string; entry: ProfileEntry }>();
+  for (const section of profile.sections) {
+    if (section.kind !== "entries") continue;
+    for (const entry of section.entries) {
+      memoryEntries.set(entry.id, { sectionId: section.id, entry });
+    }
+  }
+
   // Items already on the CV are accepted even if a tailored draft reworded
   // them; anything new must exist in the memory to survive the edit.
   const memoryItems = new Set(
@@ -210,46 +231,85 @@ export function applyCvEdit(source: CvDocument, edit: CvEdit, profile: ProfileDa
     ].map((item) => item.toLowerCase()),
   );
   const notes: string[] = [];
-  const unknownSections = new Set<string>();
-  const unknownEntries = new Set<string>();
+  const ignoredSections: Array<{ label: string; inMemory: boolean }> = [];
+  const ignoredEntries: Array<{ id: string; inMemory: boolean }> = [];
   const unknownItems = new Set<string>();
+  const addedSections: string[] = [];
+  let addedEntries = 0;
   const sections: CvSection[] = [];
 
   for (const incoming of edit.sections) {
-    const base = sourceSections.get(incoming.id);
+    const sourceBase = sourceSections.get(incoming.id);
+    const memoryBase = profileSections.get(incoming.id);
+    const base = sourceBase ?? (allowAdditions ? memoryBase : undefined);
     if (!base) {
-      unknownSections.add(incoming.id);
+      ignoredSections.push({
+        label: incoming.title.trim() || incoming.id,
+        inMemory: Boolean(memoryBase),
+      });
       continue;
     }
 
+    const isNewSection = !sourceBase;
     const title = incoming.title.trim().slice(0, 80) || base.title;
 
     if (base.kind === "entries") {
       const byId = new Map(base.entries.map((entry) => [entry.id, entry]));
-      const entries = incoming.entries.flatMap((candidate) => {
-        const entry = byId.get(candidate.id);
+      const candidates = incoming.entries.length
+        ? incoming.entries
+        : isNewSection
+          ? base.entries.map((entry) => ({ id: entry.id, bullets: [] as string[], projects: undefined }))
+          : [];
+
+      const entries = candidates.flatMap((candidate) => {
+        let entry = byId.get(candidate.id);
+        let fromMemory = false;
+        if (!entry && allowAdditions) {
+          const memory = memoryEntries.get(candidate.id);
+          if (memory && memory.sectionId === base.id) {
+            entry = memory.entry;
+            fromMemory = true;
+          }
+        }
         if (!entry) {
-          unknownEntries.add(candidate.id);
+          ignoredEntries.push({ id: candidate.id, inMemory: memoryEntries.has(candidate.id) });
           return [];
         }
-        const bullets = bulletTexts(candidate.bullets).map((text, index) => ({
-          id: `${entry.id}-e${index + 1}`,
-          text,
-        }));
+        if (fromMemory) addedEntries += 1;
+
+        const bullets = candidate.bullets.length
+          ? bulletTexts(candidate.bullets).map((text, index) => ({
+              id: `${entry.id}-e${index + 1}`,
+              text,
+            }))
+          : // A row pulled in from memory keeps its original evidence unless
+            // the model supplied a replacement.
+            fromMemory || isNewSection
+            ? entry.bullets.map((bullet) => ({ ...bullet }))
+            : [];
+
         // Omitted projects are pinned as-is; a present (even empty) list is
         // authoritative, which is how a length edit drops or thins projects.
+        const entryProjects = "projects" in entry ? entry.projects ?? [] : [];
         const projects =
           candidate.projects == null
-            ? entry.projects ?? []
-            : mergeProjects(entry.projects ?? [], candidate.projects);
+            ? entryProjects
+            : mergeProjects(entryProjects, candidate.projects);
         return [{ ...entry, bullets, projects }];
       });
+
+      if (isNewSection) addedSections.push(title);
       sections.push({ id: base.id, title, kind: "entries", entries });
       continue;
     }
 
     if (base.kind === "groups") {
-      const groups = incoming.groups
+      const incomingGroups = incoming.groups.length
+        ? incoming.groups
+        : isNewSection
+          ? base.groups.map((group) => ({ label: group.label, items: group.items }))
+          : [];
+      const groups = incomingGroups
         .map((group, index) => ({
           id: `${base.id}-g${index + 1}`,
           label: group.label.trim().slice(0, 80) || `Group ${index + 1}`,
@@ -266,11 +326,14 @@ export function applyCvEdit(source: CvDocument, edit: CvEdit, profile: ProfileDa
             .slice(0, 40),
         }))
         .filter((group) => group.items.length);
+      if (isNewSection) addedSections.push(title);
       sections.push({ id: base.id, title, kind: "groups", groups });
       continue;
     }
 
-    sections.push({ id: base.id, title, kind: "text", text: incoming.text.trim().slice(0, 4000) });
+    const text = incoming.text.trim().slice(0, 4000) || (isNewSection ? base.text : "");
+    if (isNewSection) addedSections.push(title);
+    sections.push({ id: base.id, title, kind: "text", text });
   }
 
   // Pins are a hard constraint on AI edits: if the model drops a pinned
@@ -371,18 +434,58 @@ export function applyCvEdit(source: CvDocument, edit: CvEdit, profile: ProfileDa
 
   if (!sections.length && !document.summary) {
     notes.push("That edit would have removed every section, so the CV was left as it was.");
-    return { document: source, notes, droppedItems: [...unknownItems], changed: false };
+    return {
+      document: source,
+      notes,
+      droppedItems: [...unknownItems],
+      refused: [
+        ...ignoredSections.map((item) => item.label),
+        ...ignoredEntries.map((item) => item.id),
+        ...unknownItems,
+      ],
+      changed: false,
+    };
   }
 
-  if (unknownSections.size) {
+  if (addedSections.length) {
     notes.push(
-      `Ignored ${unknownSections.size === 1 ? "a section" : `${unknownSections.size} sections`} that is not on this CV.`,
+      addedSections.length === 1
+        ? `Added the “${addedSections[0]}” section from your career memory.`
+        : `Added ${addedSections.length} sections from your career memory: ${addedSections.slice(0, 3).join(", ")}.`,
     );
   }
-  if (unknownEntries.size) {
+  if (addedEntries) {
     notes.push(
-      `Ignored ${unknownEntries.size === 1 ? "a row" : `${unknownEntries.size} rows`} the memory does not contain.`,
+      `Added ${addedEntries} row${addedEntries === 1 ? "" : "s"} from your career memory.`,
     );
+  }
+  if (ignoredSections.length) {
+    const inMemory = ignoredSections.filter((item) => item.inMemory).map((item) => item.label);
+    const missing = ignoredSections.filter((item) => !item.inMemory).map((item) => item.label);
+    if (inMemory.length) {
+      notes.push(
+        `Left off ${inMemory.map((label) => `“${label}”`).join(", ")}: in your memory, but not on this CV.`,
+      );
+    }
+    if (missing.length) {
+      notes.push(
+        `Left off ${missing.map((label) => `“${label}”`).join(", ")}: your career memory does not contain it.`,
+      );
+    }
+  }
+  if (ignoredEntries.length) {
+    const inMemory = ignoredEntries.filter((item) => item.inMemory).map((item) => item.id);
+    const missing = ignoredEntries.filter((item) => !item.inMemory).map((item) => item.id);
+    if (inMemory.length) {
+      notes.push(
+        `Left off ${inMemory.length} row${inMemory.length === 1 ? "" : "s"} that ${inMemory.length === 1 ? "is" : "are"} in your memory but not on this CV.`,
+      );
+    }
+    if (missing.length) {
+      notes.push(
+        `Left off ${missing.length} row${missing.length === 1 ? "" : "s"} your career memory does not contain: ${missing.slice(0, 4).join(", ")}.`,
+      );
+    }
   }
   if (unknownItems.size) {
     notes.push(
@@ -396,7 +499,17 @@ export function applyCvEdit(source: CvDocument, edit: CvEdit, profile: ProfileDa
   }
   if (edit.notes.trim()) notes.push(edit.notes.trim().slice(0, 2000));
 
-  return { document, notes, droppedItems: [...unknownItems], changed };
+  return {
+    document,
+    notes,
+    droppedItems: [...unknownItems],
+    refused: [
+      ...ignoredSections.map((item) => item.label),
+      ...ignoredEntries.map((item) => item.id),
+      ...unknownItems,
+    ],
+    changed,
+  };
 }
 
 /** Every string the edit produced, for the truthfulness checks. */

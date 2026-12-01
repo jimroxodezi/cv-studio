@@ -99,13 +99,15 @@ drizzle/                 migrations; the container applies them on start
   row in the memory when the posting calls for it, and `buildTailoredDocument` must
   never filter entries by `variant.entryIds`. The old hard-filter behaviour hid
   relevant evidence.
-- **A prompt edit is one model call plus one compile.** It must not trigger the
-  multi-pass auto-fit loop: the user's instruction is the edit, and chaining four more
-  model calls is what made edits feel endless. `fitToTarget({ enforceTarget: false })`
-  compiles and warns instead. The build and tailor flows may auto-fit, but
-  `fitToTarget` has a wall-clock budget (`maxTotalMs`), and the provider has its own
-  timeout (`LLM_TIMEOUT_MS`, default 90s). A failed provider key returns immediately
-  with a Settings instruction, not a spinner.
+- **A prompt edit is one model call plus one compile, with at most one trim pass
+  when the instruction explicitly mentions pages or length.** It must never trigger
+  the four-pass loop: chaining model calls is what made edits feel endless. The trim
+  pass is skipped if the first call already took more than 45s. The build and tailor
+  flows may auto-fit more, but `fitToTarget` has a wall-clock budget (`maxTotalMs`),
+  and the provider has its own timeout (`LLM_TIMEOUT_MS`, default 60s). A failed
+  provider key returns immediately with a Settings instruction, not a spinner. A
+  prompt edit may pull a missing section or row from the career memory, but the merge
+  still refuses anything the memory does not contain.
 - **Exactly one canonical base CV per user.** `variants.is_base` plus the partial
   unique index enforces it; `ensureBaseVariant` creates or repairs it lazily. A full
   import resets it to the new memory. The base is permanent (`DELETE` refuses it) and

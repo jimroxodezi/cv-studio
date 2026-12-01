@@ -226,6 +226,43 @@ async function ashbyPosting(board: string, jobId: string): Promise<{ title: stri
   }
 }
 
+async function boardFromPage(page: URL): Promise<string | null> {
+  try {
+    const { response, url } = await fetchOnce(page);
+    if (!response.ok) {
+      await response.body?.cancel();
+      return null;
+    }
+    return ashbyBoard(url, (await response.text()).slice(0, MAX_BYTES));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The posting page is the only place that names the board, so when it 404s the
+ * job is still reachable: the same path without its query, then the listing
+ * pages above it, usually carry the same embed. Only used after a failed fetch,
+ * on links that already carry an ATS job id.
+ */
+async function recoverAshbyPosting(origin: URL, jobId: string): Promise<{ title: string; text: string } | null> {
+  const candidates: URL[] = [new URL(origin.pathname, origin.origin)];
+  let segments = origin.pathname.split("/").filter(Boolean);
+  while (segments.length > 0) {
+    segments = segments.slice(0, -1);
+    candidates.push(new URL(`/${segments.join("/")}`, origin.origin));
+  }
+  const seen = new Set<string>();
+  for (const candidate of candidates.slice(0, 3)) {
+    if (seen.has(candidate.href)) continue;
+    seen.add(candidate.href);
+    const board = await boardFromPage(candidate);
+    const posting = board ? await ashbyPosting(board, jobId) : null;
+    if (posting) return posting;
+  }
+  return null;
+}
+
 export async function fetchJobDescription(input: string): Promise<{ title: string; text: string; url: string }> {
   let url: URL;
   try {
@@ -243,6 +280,25 @@ export async function fetchJobDescription(input: string): Promise<{ title: strin
 
   const { response, url: finalUrl } = await fetchPage(url);
   if (!response.ok) {
+    // The status, the edge and the upstream server are what tell a Cloudflare
+    // block apart from a genuinely missing posting.
+    console.error("[fetch-url] job link rejected", {
+      url: finalUrl.toString(),
+      status: response.status,
+      server: response.headers.get("server"),
+      cfRay: response.headers.get("cf-ray"),
+      contentType: response.headers.get("content-type"),
+    });
+    if (jobId) {
+      const posting = await recoverAshbyPosting(url, jobId);
+      if (posting) return { title: posting.title, text: posting.text, url: url.toString() };
+      // The wrapper page is the only place that names the ATS board, so a host
+      // that refuses this server outright leaves the job reachable only through
+      // the board itself.
+      throw new UserError(
+        `That site blocks requests from our server (${response.status}). Open the job's Apply link on jobs.ashbyhq.com and paste that URL, or paste the posting text.`,
+      );
+    }
     throw new UserError(`The site returned ${response.status}. Paste the job text instead.`);
   }
   const length = Number(response.headers.get("content-length") || "0");

@@ -6,6 +6,7 @@ import { variants } from "@/lib/db/schema";
 import { ensureProfile } from "@/lib/guards";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 import { NewVariantForm } from "@/components/new-variant-form";
+import { DeleteAllVariants } from "@/components/delete-all-variants";
 
 export const dynamic = "force-dynamic";
 
@@ -71,6 +72,7 @@ export default async function VariantsPage() {
               No variants yet. Create one on the right, or import a dump and let the studio suggest angles.
             </Card>
           )}
+          {rows.length ? <DeleteAllVariants count={rows.length} /> : null}
         </div>
         <div>
           <NewVariantForm

@@ -32,8 +32,8 @@ export default async function ProfilePage() {
             <Link href="/profile/import" className="btn-secondary">
               Import a dump
             </Link>
-            <Link href="/variants" className="btn-primary">
-              Build a variant
+            <Link href="/base" className="btn-primary">
+              Open base CV
             </Link>
           </>
         }

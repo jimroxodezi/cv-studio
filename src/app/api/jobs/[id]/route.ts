@@ -18,6 +18,7 @@ const putSchema = z.object({
   sourceUrl: z.string().max(1000).optional(),
   description: z.string().max(80_000).optional(),
   notes: z.string().max(5000).optional(),
+  pageTarget: z.union([z.literal(1), z.literal(2)]).optional(),
   variantId: z.string().uuid().nullable().optional(),
   status: z.string().max(40).optional(),
 });
@@ -41,7 +42,7 @@ export async function PUT(request: NextRequest, { params }: Params) {
     await getOwnedJob(user.id, id);
     const body = await readJson(request, putSchema);
     const updates: Record<string, unknown> = { updatedAt: new Date() };
-    for (const key of ["company", "role", "sourceUrl", "description", "notes", "status"] as const) {
+    for (const key of ["company", "role", "sourceUrl", "description", "notes", "pageTarget", "status"] as const) {
       if (body[key] !== undefined) updates[key] = body[key];
     }
     if (body.variantId !== undefined) updates.variantId = body.variantId;

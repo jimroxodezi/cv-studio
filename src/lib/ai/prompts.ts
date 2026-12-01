@@ -42,14 +42,12 @@ Writing rules:
 - Never add a skill, certificate, or license that has no evidence in the memory.
 - Return JSON only, with exactly the requested keys.`;
 
-/** How much the variant currently points at, so the brief can state a real cut. */
-function selectionSize(profile: ProfileData, variant: VariantData): { entries: number; bullets: number } {
-  const selected = new Set(variant.entryIds);
+/** How much the full memory holds, so the brief can state a real cut. */
+function selectionSize(profile: ProfileData): { entries: number; bullets: number } {
   let entries = 0;
   let bullets = 0;
   for (const section of profile.sections) {
     for (const entry of section.entries) {
-      if (!selected.has(entry.id)) continue;
       entries += 1;
       bullets += entry.bullets.filter((bullet) => bullet.text.trim()).length;
     }
@@ -63,15 +61,31 @@ function pageBudget(pageTarget: number): { bullets: number; entries: number } {
     : { bullets: 14, entries: 7 };
 }
 
-export function tailorPrompt(profile: ProfileData, variant: VariantData, job: {
+export function tailorPrompt(profile: ProfileData, variant: VariantData | null, job: {
   company: string;
   role: string;
   description: string;
   notes: string;
-}): string {
-  const selection = selectionSize(profile, variant);
-  const budget = pageBudget(variant.options.pageTarget);
+}, pageTarget: number): string {
+  const selection = selectionSize(profile);
+  const budget = pageBudget(pageTarget);
   const cut = Math.max(0, selection.bullets - budget.bullets);
+  const prior = variant
+    ? `SAVED ANGLE (optional prior, not a boundary)
+Name: ${variant.name}
+Career angle: ${variant.track}
+Preferred summary: ${variant.summary || "(none)"}
+Preferred sections: ${variant.sectionIds.join(", ") || "(none)"}
+Preferred row and group IDs: ${variant.entryIds.join(", ") || "(none)"}
+
+This angle is a hint about how the candidate usually positions themselves. Use it
+when it fits this posting. The full memory below is always available: when the
+posting calls for evidence the angle did not select, use that evidence. Never omit
+a relevant fact just because this angle did not include it, and never include a
+fact just because the angle did.`
+    : `SAVED ANGLE
+None. Choose the positioning from the posting and the full memory.`;
+
   return `TASK: Tailor this candidate's CV to the job below.
 
 JOB
@@ -84,16 +98,14 @@ JOB DESCRIPTION
 ${job.description.slice(0, 40_000)}
 """
 
-CURRENT VARIANT
-Name: ${variant.name}
-Career angle: ${variant.track}
-Page target: ${variant.options.pageTarget} page${variant.options.pageTarget === 1 ? "" : "s"} (a hard ceiling)
-Sections in this variant: ${variant.sectionIds.join(", ") || "(all sections)"}
-Selected entry IDs: ${variant.entryIds.join(", ") || "(all entries)"}
+PAGE TARGET
+${pageTarget} page${pageTarget === 1 ? "" : "s"} (a hard ceiling)
+
+${prior}
 
 SPACE BUDGET
-The selection holds ${selection.entries} entries and ${selection.bullets} achievement bullets. A
-${variant.options.pageTarget}-page CV reads best with at most ${budget.bullets} bullets and about
+The full memory holds ${selection.entries} entries and ${selection.bullets} achievement bullets. A
+${pageTarget}-page CV reads best with at most ${budget.bullets} bullets and about
 ${budget.entries} entries. ${cut > 0 ? `You must cut at least ${cut} bullets and drop any entry that is not earning its place.` : "Keep only entries that earn their place."} Keep the strongest per role.
 
 CAREER MEMORY
@@ -152,7 +164,7 @@ RULES FOR THE DOCUMENT
   the memory. Never invent an id.
 - "sectionOrder" may drop sections that do not help this posting, but keep the relative
   order sensible for the candidate's field.
-- The ${variant.options.pageTarget}-page target is a hard ceiling. Meet it by cutting whole
+- The ${pageTarget}-page target is a hard ceiling. Meet it by cutting whole
   sections, entries, and bullets, weakest first. On a tight target, dropping an entire
   entry or section is better than crowding the page or thinning every bullet. Never
   shrink wording, spacing, or margins to fake the fit.
@@ -218,6 +230,8 @@ HOW TO EDIT
 - A bullet is weak when it restates a duty the job title implies, repeats evidence
   already on the page, carries no result or scope, or belongs to an older or less
   relevant role. Cut those before touching strong evidence.
+- Pinned sections and rows must stay. Cut unpinned content first; never remove a
+  pinned item to meet a length target.
 - Never add a section or a row that is not already in the CV.
 - If the instruction is ambiguous, make the smallest reasonable change and say
   what you assumed in "notes".
@@ -252,6 +266,12 @@ The compiled CV is ${input.pageCount} page(s); the candidate chose a ${input.pag
 When the instruction is about length or fit, that target is a hard ceiling: cut whole
 sections, entries, and bullets (weakest first) until it fits. Do not shrink wording,
 spacing, or margins to fake it, and do not invent facts to keep a bullet alive.
+
+PINNED CONTENT (never remove these)
+Sections: ${input.document.pins?.sectionIds.join(", ") || "(none)"}
+Rows: ${input.document.pins?.entryIds.join(", ") || "(none)"}
+If a length target cannot be met without removing a pinned item, leave the pinned
+item and explain the conflict in "notes".
 
 CAREER MEMORY (the only source of facts)
 ${JSON.stringify(input.profile, null, 2)}

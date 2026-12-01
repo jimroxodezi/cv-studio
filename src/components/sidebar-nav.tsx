@@ -7,7 +7,8 @@ import { useEffect, useRef } from "react";
 const items = [
   { href: "/dashboard", label: "Dashboard", glyph: "◈" },
   { href: "/profile", label: "Career memory", glyph: "▤" },
-  { href: "/variants", label: "CV variants", glyph: "⧉" },
+  { href: "/base", label: "Base CV", glyph: "▣" },
+  { href: "/variants", label: "Angles", glyph: "⧉" },
   { href: "/jobs", label: "Applications", glyph: "✎" },
   { href: "/settings", label: "Settings", glyph: "⚙" },
 ];

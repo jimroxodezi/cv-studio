@@ -7,16 +7,21 @@ import { Card, Field } from "@/components/ui";
 export function NewJobForm({
   variants,
   defaultVariantId,
+  defaultPageTarget = 1,
 }: {
   variants: Array<{ id: string; name: string; track: string }>;
   defaultVariantId?: string;
+  defaultPageTarget?: 1 | 2;
 }) {
   const router = useRouter();
   const [company, setCompany] = useState("");
   const [role, setRole] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
   const [description, setDescription] = useState("");
-  const [variantId, setVariantId] = useState(defaultVariantId ?? variants[0]?.id ?? "");
+  const [variantId, setVariantId] = useState(
+    defaultVariantId && variants.some((variant) => variant.id === defaultVariantId) ? defaultVariantId : "",
+  );
+  const [pageTarget, setPageTarget] = useState<1 | 2>(defaultPageTarget);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -28,7 +33,7 @@ export function NewJobForm({
       const response = await fetch("/api/jobs", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ company, role, sourceUrl, description, variantId: variantId || null }),
+        body: JSON.stringify({ company, role, sourceUrl, description, pageTarget, variantId: variantId || null }),
       });
       const data = (await response.json()) as { job?: { id: string }; error?: string };
       if (!response.ok || !data.job) throw new Error(data.error || "Could not create the application.");
@@ -64,15 +69,28 @@ export function NewJobForm({
             placeholder="Paste the posting here…"
           />
         </Field>
-        <Field label="Start from variant">
-          <select className="input" value={variantId} onChange={(e) => setVariantId(e.target.value)}>
-            {variants.map((variant) => (
-              <option key={variant.id} value={variant.id}>
-                {variant.name} ({variant.track})
-              </option>
-            ))}
-          </select>
-        </Field>
+        <div className="grid gap-3 md:grid-cols-2">
+          <Field label="Page target" hint={`Suggested for your experience: ${defaultPageTarget} page${defaultPageTarget === 1 ? "" : "s"}.`}>
+            <select
+              className="input"
+              value={pageTarget}
+              onChange={(e) => setPageTarget(Number(e.target.value) === 2 ? 2 : 1)}
+            >
+              <option value={1}>1 page</option>
+              <option value={2}>2 pages</option>
+            </select>
+          </Field>
+          <Field label="Saved angle (optional)" hint="A hint, not a filter. The full memory is always available.">
+            <select className="input" value={variantId} onChange={(e) => setVariantId(e.target.value)}>
+              <option value="">No saved angle</option>
+              {variants.map((variant) => (
+                <option key={variant.id} value={variant.id}>
+                  {variant.name} ({variant.track})
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
         {error ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
         <button type="submit" className="btn-primary" disabled={busy || (!description.trim() && !sourceUrl.trim())}>
           {busy ? "Creating…" : "Create application"}

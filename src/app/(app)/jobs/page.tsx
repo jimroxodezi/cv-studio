@@ -1,9 +1,11 @@
 import Link from "next/link";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { jobs, variants } from "@/lib/db/schema";
-import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
+import { ensureProfile } from "@/lib/guards";
+import { suggestPageTarget } from "@/lib/base-cv";
+import { Badge, Card, PageHeader } from "@/components/ui";
 import { NewJobForm } from "@/components/new-job-form";
 
 export const dynamic = "force-dynamic";
@@ -17,9 +19,14 @@ export default async function JobsPage({
   if (!user) return null;
   const { fromVariant } = await searchParams;
   const db = getDb();
+  const profile = await ensureProfile(user);
   const [jobRows, variantRows] = await Promise.all([
     db.select().from(jobs).where(eq(jobs.userId, user.id)).orderBy(desc(jobs.updatedAt)),
-    db.select().from(variants).where(eq(variants.userId, user.id)).orderBy(desc(variants.updatedAt)),
+    db
+      .select()
+      .from(variants)
+      .where(and(eq(variants.userId, user.id), eq(variants.isBase, false)))
+      .orderBy(desc(variants.updatedAt)),
   ]);
 
   return (
@@ -27,20 +34,18 @@ export default async function JobsPage({
       <PageHeader
         eyebrow="Applications"
         title="Job applications"
-        description="Each application keeps the posting, the keyword analysis, the gaps, the PDF, and the LaTeX source. Iterate without losing the version you already sent."
+        description="Paste a posting and the studio selects from your full career memory. Each application keeps the analysis, the PDF, the LaTeX source, and every version. Saved angles are optional."
       />
 
-      {!variantRows.length ? (
+      {!profile.sections.some((section) => section.entries.length || section.groups.length || section.text.trim()) ? (
         <div className="mb-6">
-          <EmptyState
-            title="Create a variant first"
-            body="Applications start from one of your CV variants. Build a base variant, then tailor it to a specific posting."
-            action={
-              <Link href="/variants" className="btn-primary">
-                Go to variants
-              </Link>
-            }
-          />
+          <Card className="p-5 text-sm text-stone-600">
+            Your career memory is empty. Add or import it before tailoring a CV.{" "}
+            <Link href="/profile" className="font-semibold text-amber-800 underline underline-offset-2">
+              Open career memory
+            </Link>
+            .
+          </Card>
         </div>
       ) : null}
 
@@ -82,6 +87,7 @@ export default async function JobsPage({
           <NewJobForm
             variants={variantRows.map((variant) => ({ id: variant.id, name: variant.name, track: variant.track }))}
             defaultVariantId={fromVariant}
+            defaultPageTarget={suggestPageTarget(profile)}
           />
         </div>
       </div>

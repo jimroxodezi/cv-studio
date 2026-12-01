@@ -153,19 +153,27 @@ function tailoredTexts(result: TailorResult): Map<string, string> {
   return new Map(result.document.texts.map((section) => [section.sectionId, section.text]));
 }
 
+/**
+ * Build the document the model wrote, from the full memory. A saved angle may
+ * supply the fallback order and summary, but it never filters the evidence:
+ * when the posting needs a row outside the angle, the model can use it.
+ */
 export function buildTailoredDocument(
   profile: ProfileData,
-  variant: VariantData,
   result: TailorResult,
+  prior?: VariantData | null,
 ): CvDocument {
   const generated = tailoredEntries(result);
   const generatedGroups = tailoredGroups(result);
   const generatedTexts = tailoredTexts(result);
-  const selected = new Set(variant.entryIds);
 
+  const knownSections = new Set(profile.sections.map((section) => section.id));
+  const priorSections = (prior?.sectionIds ?? []).filter((id) => knownSections.has(id));
   const sectionIds = result.document.sectionOrder.length
     ? result.document.sectionOrder
-    : variant.sectionIds;
+    : priorSections.length
+      ? priorSections
+      : profile.sections.map((section) => section.id);
 
   const sections = groupEmployerProjects(
     sectionIds
@@ -180,17 +188,17 @@ export function buildTailoredDocument(
         }
 
         if (section.kind === "groups") {
-          const groups = generatedGroups.get(section.id) ?? section.groups.filter((group) => selected.has(group.id));
+          const groups = generatedGroups.get(section.id) ?? section.groups;
           return groups.length
             ? { id: section.id, title: section.title, kind: "groups", groups }
             : null;
         }
 
-        const source = section.entries.filter((entry) => selected.has(entry.id));
-        // If the model rewrote at least one entry here, respect its selection.
-        // If it rewrote none, keep the base entries rather than return a blank CV.
-        const rewritten = source.filter((entry) => generated.has(entry.id));
-        const chosen = rewritten.length ? rewritten : source;
+        // If the model rewrote at least one entry in this section, respect its
+        // selection. If it rewrote none, keep the section's rows rather than
+        // return a blank CV; the measured fit loop trims overruns afterwards.
+        const rewritten = section.entries.filter((entry) => generated.has(entry.id));
+        const chosen = rewritten.length ? rewritten : section.entries;
         const entries = chosen.map((entry) => {
           const generatedEntry = generated.get(entry.id);
           return generatedEntry?.bullets.length
@@ -209,9 +217,9 @@ export function buildTailoredDocument(
     headline: profile.headline,
     summary:
       result.document.summary.trim() ||
-      variant.summary ||
+      prior?.summary ||
       profile.summary ||
-      profile.positioning[variant.track] ||
+      (prior ? profile.positioning[prior.track] : "") ||
       "",
     sections,
   };

@@ -1,13 +1,13 @@
 import type { NextRequest } from "next/server";
-import { desc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { assertSameOrigin, error, handleError, json, readJson } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { jobs, variants } from "@/lib/db/schema";
+import { jobs } from "@/lib/db/schema";
 import { createDocument } from "@/lib/documents";
 import { ensureProfile, getOwnedJob, getOwnedVariant } from "@/lib/guards";
-import { buildTailoredDocument, defaultEntryIds, defaultSectionIds, variantToData } from "@/lib/cv-document";
+import { buildTailoredDocument, variantToData } from "@/lib/cv-document";
 import { atsWarnings } from "@/lib/truthfulness";
 import { fitToTarget } from "@/lib/fit";
 import { tailorCv } from "@/lib/ai/tailor";
@@ -18,7 +18,8 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ id: string }> };
 
 const schema = z.object({
-  variantId: z.string().uuid().optional(),
+  /** An optional saved angle. Omitting it tailors from the full memory. */
+  variantId: z.string().uuid().nullable().optional(),
   notes: z.string().max(5000).optional(),
 });
 
@@ -38,64 +39,45 @@ export async function POST(request: NextRequest, { params }: Params) {
       return error("Add the job description first.", 400);
     }
 
-    const variantId = body.variantId ?? job.variantId ?? undefined;
-    let variant = variantId ? await getOwnedVariant(user.id, variantId) : null;
-    if (!variant) {
-      const existing = await getDb()
-        .select()
-        .from(variants)
-        .where(eq(variants.userId, user.id))
-        .orderBy(desc(variants.updatedAt))
-        .limit(1);
-      variant = existing[0] ?? null;
-    }
-    if (!variant) {
-      const created = await getDb()
-        .insert(variants)
-        .values({
-          userId: user.id,
-          name: "General",
-          track: "general",
-          summary: profile.summary || profile.positioning.general || "",
-          sectionIds: defaultSectionIds(profile),
-          entryIds: defaultEntryIds(profile),
-          options: { pageTarget: 1 },
-        })
-        .returning();
-      variant = created[0];
-    }
+    // The application owns the page target. A saved angle is optional and only
+    // nudges positioning; the model always reads the full memory.
+    const pageTarget = job.pageTarget === 2 ? 2 : 1;
+    const variantId = body.variantId === undefined ? (job.variantId ?? undefined) : body.variantId ?? undefined;
+    const variant = variantId ? await getOwnedVariant(user.id, variantId) : null;
+    const prior = variant ? variantToData(variant) : null;
 
     const notes = body.notes ?? job.notes;
     const tailored = await tailorCv({
       user,
       profile,
-      variant: variantToData(variant),
+      variant: prior,
       job: {
         company: job.company,
         role: job.role,
         description: job.description,
         notes,
       },
+      pageTarget,
     });
 
-    const doc = buildTailoredDocument(profile, variantToData(variant), tailored.result);
+    const doc = buildTailoredDocument(profile, tailored.result, prior);
     const fit = await fitToTarget({
       user,
       profile,
       document: doc,
-      pageTarget: variant.options.pageTarget,
+      pageTarget,
       enforceTarget: true,
     });
     const warnings = [
       ...tailored.warnings,
       ...fit.trimWarnings,
       ...fit.compiled.warnings,
-      ...atsWarnings(fit.compiled.pageCount, fit.compiled.atsText, variant.options.pageTarget),
+      ...atsWarnings(fit.compiled.pageCount, fit.compiled.atsText, pageTarget),
     ];
 
     const documentId = await createDocument(user.id, fit.compiled.pdf, {
       jobId: job.id,
-      variantId: variant.id,
+      variantId: variant?.id ?? null,
       kind: "tailored",
       label: `${job.company || "Application"} — ${job.role || "tailored CV"}`,
       latex: fit.compiled.latex,
@@ -105,7 +87,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       meta: {
         track: tailored.result.analysis.track,
         model: tailored.model,
-        target: variant.options.pageTarget,
+        target: pageTarget,
         // The structured source is what prompt edits operate on.
         document: fit.document,
       },
@@ -114,7 +96,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     await getDb()
       .update(jobs)
       .set({
-        variantId: variant.id,
+        variantId: variant?.id ?? null,
         notes,
         status: "tailored",
         analysis: tailored.result.analysis,

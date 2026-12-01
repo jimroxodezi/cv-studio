@@ -1,18 +1,16 @@
 import type { NextRequest } from "next/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { assertSameOrigin, error, handleError, json, readJson, UserError } from "@/lib/api";
+import { assertSameOrigin, error, handleError, json, readJson } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { documents, type DocumentRow } from "@/lib/db/schema";
+import { documents } from "@/lib/db/schema";
 import { createDocument } from "@/lib/documents";
-import { ensureProfile, getOwnedJob, getOwnedVariant } from "@/lib/guards";
-import type { ProfileData } from "@/lib/profile";
-import { buildTailoredDocument, buildVariantDocument, variantToData } from "@/lib/cv-document";
-import { storedCvDocument } from "@/lib/cv-edit";
-import type { CvDocument } from "@/lib/latex/render";
+import { ensureProfile } from "@/lib/guards";
+import { sourceDocument } from "@/lib/document-source";
+import { pageTargetFor } from "@/lib/document-target";
 import { atsWarnings } from "@/lib/truthfulness";
-import { fitToTarget, isLengthInstruction } from "@/lib/fit";
+import { fitToTarget } from "@/lib/fit";
 import { editCv } from "@/lib/ai/edit";
 
 export const maxDuration = 300;
@@ -29,36 +27,6 @@ type DocumentMeta = {
   target?: number;
   edit?: unknown;
 };
-
-/**
- * Older documents were compiled without storing their structured source. They
- * can still be edited by rebuilding that source from the job or variant they
- * came from, which is what the latest version of each was compiled from.
- */
-async function sourceDocument(row: DocumentRow, profile: ProfileData): Promise<CvDocument> {
-  const stored = storedCvDocument(row.meta);
-  if (stored) return stored;
-
-  if (row.kind === "tailored" && row.jobId) {
-    const job = await getOwnedJob(row.userId, row.jobId);
-    const variantId = row.variantId ?? job.variantId;
-    if (!variantId || !job.result) {
-      throw new UserError("This version has no editable source. Tailor the CV again, then edit the new version.", 409);
-    }
-    const variant = await getOwnedVariant(row.userId, variantId);
-    return buildTailoredDocument(profile, variantToData(variant), job.result);
-  }
-
-  if (row.kind === "variant" && row.variantId) {
-    const variant = await getOwnedVariant(row.userId, row.variantId);
-    return buildVariantDocument(profile, variantToData(variant));
-  }
-
-  throw new UserError(
-    "This version was built before prompt edits existed. Rebuild the CV, then edit it.",
-    409,
-  );
-}
 
 export async function POST(request: NextRequest, { params }: Params) {
   try {
@@ -81,7 +49,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     const profile = await ensureProfile(user);
     const original = await sourceDocument(source, profile);
     const meta = (source.meta ?? {}) as DocumentMeta;
-    const pageTarget = meta.target === 2 ? 2 : 1;
+    const pageTarget = await pageTargetFor(user.id, source);
 
     const edited = await editCv({
       user,
@@ -105,12 +73,16 @@ export async function POST(request: NextRequest, { params }: Params) {
       });
     }
 
+    // The prompt edit is the edit. Do not spend four more model calls trying
+    // to auto-trim the result: compile it, keep the user's instruction, and
+    // warn if it still runs past the target. This is the difference between a
+    // 10-second edit and a multi-minute one.
     const fit = await fitToTarget({
       user,
       profile,
       document: edited.document,
       pageTarget,
-      enforceTarget: isLengthInstruction(body.instruction),
+      enforceTarget: false,
     });
     const warnings = [
       ...new Set([

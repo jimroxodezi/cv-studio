@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { jobs, variants } from "@/lib/db/schema";
 import { getProfileRow } from "@/lib/guards";
+import { ensureBaseVariant } from "@/lib/base-cv";
 import { profileHasContent, profileCompleteness, countEntries } from "@/lib/profile";
 import { profileSuggestions } from "@/lib/cv-suggestions";
 import { ProfileSuggestions } from "@/components/profile-suggestions";
@@ -17,16 +18,18 @@ export default async function DashboardPage() {
   const db = getDb();
   const profileRow = await getProfileRow(user.id);
   const profile = profileRow?.data;
+  const hasMemory = Boolean(profile && profileHasContent(profile));
+  const base = hasMemory && profile ? await ensureBaseVariant(user.id, profile) : null;
+  const anglesOnly = and(eq(variants.userId, user.id), eq(variants.isBase, false));
   const [variantRows, jobRows, jobCount, variantCount] = await Promise.all([
-    db.select().from(variants).where(eq(variants.userId, user.id)).orderBy(desc(variants.updatedAt)).limit(4),
+    db.select().from(variants).where(anglesOnly).orderBy(desc(variants.updatedAt)).limit(4),
     db.select().from(jobs).where(eq(jobs.userId, user.id)).orderBy(desc(jobs.updatedAt)).limit(4),
     db.select({ total: sql<number>`count(*)::int` }).from(jobs).where(eq(jobs.userId, user.id)),
-    db.select({ total: sql<number>`count(*)::int` }).from(variants).where(eq(variants.userId, user.id)),
+    db.select({ total: sql<number>`count(*)::int` }).from(variants).where(anglesOnly),
   ]);
 
   const completeness = profile ? profileCompleteness(profile) : 0;
   const firstName = (profile?.identity.fullName || user.name || user.email).split(" ")[0];
-  const hasMemory = Boolean(profile && profileHasContent(profile));
   const suggestions = profile ? profileSuggestions(profile) : [];
 
   return (
@@ -34,7 +37,7 @@ export default async function DashboardPage() {
       <PageHeader
         eyebrow="Dashboard"
         title={`Good to see you, ${firstName}.`}
-        description="One career memory feeds every variant and every application. Start with the memory, then tailor."
+        description="One career memory feeds every application. Paste a posting and the studio selects from the full memory; angles are optional presets, never a prerequisite."
         actions={
           <>
             <Link href="/profile" className="btn-secondary">
@@ -88,9 +91,9 @@ export default async function DashboardPage() {
             </p>
           </Card>
           <Card className="p-5">
-            <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Variants</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Saved angles</p>
             <p className="mt-2 font-serif text-3xl font-bold">{Number(variantCount[0]?.total ?? 0)}</p>
-            <p className="mt-1 text-xs text-stone-500">saved career angles</p>
+            <p className="mt-1 text-xs text-stone-500">optional presets</p>
           </Card>
           <Card className="p-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Applications</p>
@@ -100,13 +103,13 @@ export default async function DashboardPage() {
           <Card className="p-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Next step</p>
             <p className="mt-2 text-sm font-semibold leading-snug text-stone-800">
-              {variantRows.length ? "Tailor to a posting" : "Create a variant"}
+              {jobRows.length ? "Continue an application" : "Tailor your first CV"}
             </p>
             <Link
-              href={variantRows.length ? "/jobs" : "/variants"}
+              href="/jobs"
               className="mt-2 inline-block text-xs font-semibold text-amber-800 underline underline-offset-2"
             >
-              {variantRows.length ? "Open applications →" : "Build a base CV →"}
+              {jobRows.length ? "Open applications →" : "Paste a posting →"}
             </Link>
           </Card>
         </div>
@@ -121,11 +124,23 @@ export default async function DashboardPage() {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="p-6">
           <div className="mb-4 flex items-center justify-between">
-            <h2 className="font-serif text-xl font-bold">Recent variants</h2>
+            <h2 className="font-serif text-xl font-bold">Saved angles</h2>
             <Link href="/variants" className="text-xs font-semibold text-amber-800 hover:underline">
               View all
             </Link>
           </div>
+          {base ? (
+            <Link
+              href="/base"
+              className="mb-2 flex items-center justify-between gap-4 rounded-lg bg-stone-50 px-3 py-2.5"
+            >
+              <div>
+                <p className="text-sm font-semibold text-stone-900">Base CV</p>
+                <p className="text-xs text-stone-500">Your canonical general CV</p>
+              </div>
+              <span className="text-stone-300">→</span>
+            </Link>
+          ) : null}
           {variantRows.length ? (
             <ul className="divide-y divide-stone-100">
               {variantRows.map((variant) => (
@@ -144,10 +159,11 @@ export default async function DashboardPage() {
             </ul>
           ) : (
             <p className="text-sm text-stone-500">
-              No variants yet.{" "}
-              <Link href="/variants" className="font-semibold text-amber-800 underline underline-offset-2">
-                Create your first one.
-              </Link>
+              No saved angles yet. Tailoring already uses your full memory;{" "}
+              <Link href="/jobs" className="font-semibold text-amber-800 underline underline-offset-2">
+                save an angle from a tailored CV
+              </Link>{" "}
+              when you want a standing preset.
             </p>
           )}
         </Card>

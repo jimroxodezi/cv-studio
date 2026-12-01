@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
 import { ensureProfile, getOwnedVariant } from "@/lib/guards";
 import { variantToData } from "@/lib/cv-document";
@@ -12,20 +13,21 @@ export default async function VariantPage({ params }: { params: Promise<{ id: st
   if (!user) return null;
   const { id } = await params;
   const [profile, variant] = await Promise.all([ensureProfile(user), getOwnedVariant(user.id, id)]);
+  if (variant.isBase) redirect("/base");
 
   return (
     <div>
       <PageHeader
-        eyebrow="Variant"
+        eyebrow="Saved angle"
         title={variant.name}
-        description="Choose what this angle shows. The preview compiles to the same LaTeX template used for every application."
+        description="An optional preset: it nudges positioning and preferred rows, but tailoring still reads your whole memory. The preview uses the same LaTeX template as every application."
         actions={
           <>
             <Link href="/variants" className="btn-secondary">
-              All variants
+              All angles
             </Link>
             <Link href={`/jobs?fromVariant=${variant.id}`} className="btn-primary">
-              Tailor to a job
+              Tailor a job
             </Link>
           </>
         }

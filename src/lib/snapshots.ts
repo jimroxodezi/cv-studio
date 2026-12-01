@@ -3,7 +3,7 @@ import { and, desc, eq, ne } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { profileSnapshots, variants } from "@/lib/db/schema";
 import type { ProfileData } from "@/lib/profile";
-import { normalizeProfileData } from "@/lib/profile";
+import { normalizeProfileData, sectionEntryIds } from "@/lib/profile";
 
 /** Automatic snapshots kept per user. Manual ones are never pruned. */
 export const AUTOMATIC_KEEP = 20;
@@ -99,9 +99,9 @@ export async function repointVariants(userId: string, data: ProfileData): Promis
   const db = getDb();
   const sectionIds = data.sections.map((section) => section.id);
   const knownSections = new Set(sectionIds);
-  const knownEntries = new Set(
-    data.sections.flatMap((section) => section.entries.map((entry) => entry.id)),
-  );
+  // Group ids are selections too (skills lines), so they must survive a memory
+  // reshape alongside entry ids. The old entry-only set silently dropped them.
+  const knownEntries = new Set(data.sections.flatMap(sectionEntryIds));
 
   const rows = await db.select().from(variants).where(eq(variants.userId, userId));
   let changed = 0;

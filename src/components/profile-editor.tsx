@@ -162,7 +162,7 @@ export function ProfileEditor({ initialProfile }: { initialProfile: ProfileData 
       if (!response.ok) throw new Error(body.error || "Could not save.");
       setProfile(data);
       setDirty(false);
-      setStatus("Saved. Variants and new applications will use this memory.");
+      setStatus("Saved. The base CV and new applications will use this memory.");
       router.refresh();
     } catch (err) {
       setStatus(err instanceof Error ? err.message : "Could not save.");
@@ -254,7 +254,7 @@ export function ProfileEditor({ initialProfile }: { initialProfile: ProfileData 
               <input className="input" value={profile.headline} onChange={(e) => update("headline", e.target.value)} />
             </Field>
             <div className="mt-4">
-              <Field label="Default summary" hint="Used by variants that do not override it, and as a starting point for tailoring.">
+              <Field label="Default summary" hint="Used by the base CV when it has no summary, and as a starting point for tailoring.">
                 <textarea className="input min-h-28" value={profile.summary} onChange={(e) => update("summary", e.target.value)} />
               </Field>
             </div>
@@ -264,7 +264,7 @@ export function ProfileEditor({ initialProfile }: { initialProfile: ProfileData 
               <div>
                 <h3 className="font-serif text-lg font-bold">Career angles</h3>
                 <p className="hint">
-                  Optional short summaries for the directions you apply in. Variants can start from one of these.
+                  Optional short summaries for the directions you apply in. A saved angle can start from one of these.
                 </p>
               </div>
               <button

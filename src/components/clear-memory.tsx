@@ -48,8 +48,9 @@ export function ClearMemory({ counts }: { counts: ProfileCounts }) {
           <h2 className="font-serif text-lg font-bold text-red-900">Start over from a fresh dump</h2>
           <p className="mt-1 text-sm leading-relaxed text-red-900/80">
             Erases <strong>{counts.sections} sections, {counts.entries} entries and {counts.bullets} bullets</strong>,
-            plus the saved source text. A snapshot is kept in History first, so this is recoverable. Your variants keep
-            their settings but are emptied until you import again.
+            plus the saved source text. A snapshot is kept in History first, so this is recoverable. Saved
+            angles keep their settings but are emptied until you import again; the base CV follows the new
+            memory.
           </p>
         </div>
         {open ? null : (

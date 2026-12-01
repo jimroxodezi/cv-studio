@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { Card, Field } from "@/components/ui";
 
 /**
- * Remove every variant at once. Mirrors ClearMemory's typed confirmation so a
- * bulk destructive action can never fire from a stray click.
+ * Remove every saved angle at once. The canonical base CV is not included.
+ * Mirrors ClearMemory's typed confirmation so a bulk destructive action can
+ * never fire from a stray click.
  */
 export function DeleteAllVariants({ count }: { count: number }) {
   const router = useRouter();
@@ -25,28 +26,28 @@ export function DeleteAllVariants({ count }: { count: number }) {
         body: JSON.stringify({ confirm }),
       });
       const body = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(body.error || "Could not delete the variants.");
+      if (!response.ok) throw new Error(body.error || "Could not delete the angles.");
       setOpen(false);
       setConfirm("");
       setBusy(false);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete the variants.");
+      setError(err instanceof Error ? err.message : "Could not delete the angles.");
       setBusy(false);
     }
   }
 
-  const noun = count === 1 ? "variant" : "variants";
+  const noun = count === 1 ? "angle" : "angles";
 
   return (
     <Card className="border-red-200 bg-red-50/40 p-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="max-w-2xl">
-          <h2 className="font-serif text-lg font-bold text-red-900">Delete every variant</h2>
+          <h2 className="font-serif text-lg font-bold text-red-900">Delete every saved angle</h2>
           <p className="mt-1 text-sm leading-relaxed text-red-900/80">
-            Removes all <strong>{count} {noun}</strong>. Your career memory is not touched, and
-            applications stay put — any CVs built from a variant remain in their application, just
-            unlinked.
+            Removes {count === 1 ? "your saved angle" : <><strong>{count} saved angles</strong></>}. Your
+            base CV and career memory are not touched, and applications stay put — any CVs built from
+            an angle remain in their application, just unlinked.
           </p>
         </div>
         {open ? null : (
@@ -59,7 +60,7 @@ export function DeleteAllVariants({ count }: { count: number }) {
               setError("");
             }}
           >
-            Delete all variants
+            Delete all angles
           </button>
         )}
       </div>

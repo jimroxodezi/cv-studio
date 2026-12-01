@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { eq } from "drizzle-orm";
-import { assertSameOrigin, handleError, json, readJson } from "@/lib/api";
+import { assertSameOrigin, error, handleError, json, readJson } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { variants } from "@/lib/db/schema";
@@ -53,7 +53,8 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     assertSameOrigin(request);
     const user = await requireUser();
     const { id } = await params;
-    await getOwnedVariant(user.id, id);
+    const variant = await getOwnedVariant(user.id, id);
+    if (variant.isBase) return error("The base CV is permanent. Edit or rebuild it instead.", 400);
     await getDb().delete(variants).where(eq(variants.id, id));
     return json({ ok: true });
   } catch (err) {

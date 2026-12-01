@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Card } from "@/components/ui";
 
 export type CvEditOutcome = {
@@ -38,8 +38,10 @@ export function CvEditPanel({
 }) {
   const [instruction, setInstruction] = useState("");
   const [busy, setBusy] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState("");
   const [outcome, setOutcome] = useState<CvEditOutcome | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const requestClose = () => {
     if (!busy) onClose();
@@ -59,13 +61,22 @@ export function CvEditPanel({
   async function applyEdit() {
     const request = instruction.trim();
     if (!request || busy) return;
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    // Backstop only: the provider (90s) and R2 (30s) have their own limits.
+    const timeout = setTimeout(() => controller.abort(), 140_000);
+    const ticker = setInterval(() => setElapsed((value) => value + 1), 1000);
+    setElapsed(0);
     setBusy(true);
     setError("");
+
     try {
       const response = await fetch(`/api/documents/${documentId}/edit`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ instruction: request }),
+        signal: controller.signal,
       });
       const data = (await response.json()) as CvEditOutcome & { error?: string };
       if (!response.ok || !data.documentId) throw new Error(data.error || "Could not apply that edit.");
@@ -73,9 +84,19 @@ export function CvEditPanel({
       setInstruction("");
       onEdited(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not apply that edit.");
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setError(
+          "This edit took too long and the browser stopped waiting. Check the version list before retrying; a version may still have been saved.",
+        );
+      } else {
+        setError(err instanceof Error ? err.message : "Could not apply that edit.");
+      }
     } finally {
+      clearTimeout(timeout);
+      clearInterval(ticker);
+      abortRef.current = null;
       setBusy(false);
+      setElapsed(0);
     }
   }
 
@@ -149,20 +170,27 @@ export function CvEditPanel({
             <p className="text-xs text-stone-500">
               {instruction.trim().length}/2000 · Ctrl+Enter applies
             </p>
-            <div className="flex gap-2">
-              <button type="button" className="btn-secondary" onClick={requestClose} disabled={busy}>
-                Close
-              </button>
+            <div className="flex flex-wrap gap-2">
+              {busy ? (
+                <button type="button" className="btn-secondary" onClick={() => abortRef.current?.abort()}>
+                  Cancel
+                </button>
+              ) : (
+                <button type="button" className="btn-secondary" onClick={requestClose}>
+                  Close
+                </button>
+              )}
               <button type="button" className="btn-primary" onClick={applyEdit} disabled={busy || !instruction.trim()}>
-                {busy ? "Editing…" : "Apply edit"}
+                {busy ? `Editing… ${elapsed}s` : "Apply edit"}
               </button>
             </div>
           </div>
 
           {busy ? (
             <p className="mt-3 text-xs text-stone-500">
-              Editing the CV, checking it against the memory, then recompiling the PDF. About 30
-              seconds.
+              {elapsed < 20
+                ? "Editing the CV, checking it against the memory, then recompiling the PDF. Usually 10–40 seconds."
+                : `Still working… ${elapsed}s. You can cancel; if you do, check the version list before retrying.`}
             </p>
           ) : null}
           {error ? <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
@@ -181,6 +209,13 @@ export function CvEditPanel({
               ) : null}
               {outcome.notes ? (
                 <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-stone-500">{outcome.notes}</p>
+              ) : null}
+              {outcome.warnings.length ? (
+                <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-relaxed text-amber-800">
+                  {outcome.warnings.map((warning) => (
+                    <li key={warning}>{warning}</li>
+                  ))}
+                </ul>
               ) : null}
               <p className="mt-2 text-xs text-stone-500">
                 {outcome.pageCount} page{outcome.pageCount === 1 ? "" : "s"} now. The preview behind

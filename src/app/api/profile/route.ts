@@ -6,7 +6,8 @@ import { getDb } from "@/lib/db";
 import { profiles, users } from "@/lib/db/schema";
 import { profileDataSchema } from "@/lib/profile";
 import { ensureProfile, getProfileRow } from "@/lib/guards";
-import { hasContent, snapshotProfile } from "@/lib/snapshots";
+import { hasContent, repointVariants, snapshotProfile } from "@/lib/snapshots";
+import { resetBaseVariant } from "@/lib/base-cv";
 import { eq } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
@@ -61,6 +62,13 @@ export async function PUT(request: NextRequest) {
     if (data.identity.fullName && data.identity.fullName !== user.name) {
       await db.update(users).set({ name: data.identity.fullName }).where(eq(users.id, user.id));
     }
+
+    // Keep saved angles pointing at rows that still exist. A full import also
+    // resets the canonical base CV to the new memory, since the old selection
+    // answered a different dump.
+    await repointVariants(user.id, data);
+    if (reason === "import") await resetBaseVariant(user.id, data);
+
     return json({ ok: true });
   } catch (err) {
     return handleError(err);

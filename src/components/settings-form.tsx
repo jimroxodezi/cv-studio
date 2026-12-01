@@ -106,7 +106,7 @@ export function SettingsForm({
           <p className="text-sm font-semibold text-amber-900">No AI key available</p>
           <p className="mt-1 text-sm text-amber-800">
             Add your own key below, or ask the admin to set a server-side default. Without a key
-            you can still edit your memory and build variants, but not import or tailor.
+            you can still edit your memory and build the base CV, but not import or tailor.
           </p>
         </Card>
       ) : null}

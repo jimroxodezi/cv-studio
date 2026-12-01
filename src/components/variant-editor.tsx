@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { ProfileData, ProfileSection, VariantData } from "@/lib/profile";
 import { Badge, Card, Field } from "@/components/ui";
 import { CvEditPanel } from "@/components/cv-edit-panel";
+import { CvRefinePanel } from "@/components/cv-refine-panel";
 import { PdfPreview } from "@/components/pdf-preview";
 
 type BuildResult = {
@@ -29,10 +30,13 @@ export function VariantEditor({
   variantId,
   initial,
   profile,
+  isBase = false,
 }: {
   variantId: string;
   initial: VariantData;
   profile: ProfileData;
+  /** The canonical base CV is permanent and lives on its own route. */
+  isBase?: boolean;
 }) {
   const router = useRouter();
   const [data, setData] = useState<VariantData>(initial);
@@ -42,6 +46,7 @@ export function VariantEditor({
   const [error, setError] = useState("");
   const [build, setBuild] = useState<BuildResult | null>(null);
   const [editing, setEditing] = useState(false);
+  const [refining, setRefining] = useState(false);
 
   function patch(patchValue: Partial<VariantData>) {
     setData((current) => ({ ...current, ...patchValue }));
@@ -119,13 +124,13 @@ export function VariantEditor({
   }
 
   async function remove() {
-    if (!window.confirm("Delete this variant? The career memory and applications are not affected.")) return;
+    if (!window.confirm("Delete this saved angle? The career memory and applications are not affected.")) return;
     const response = await fetch(`/api/variants/${variantId}`, { method: "DELETE" });
     if (response.ok) {
       router.push("/variants");
       router.refresh();
     } else {
-      setError("Could not delete this variant.");
+      setError("Could not delete this angle.");
     }
   }
 
@@ -137,9 +142,16 @@ export function VariantEditor({
   return (
     <div className="grid gap-6 xl:grid-cols-[1fr_460px]">
       <div className="space-y-4">
+        {isBase ? (
+          <Card className="border-amber-200 bg-amber-50/60 p-4 text-sm leading-relaxed text-amber-900">
+            This is your canonical base CV: one general document generated from the whole memory. Each
+            application still selects from the full memory and the posting; it does not inherit a filter
+            from this page.
+          </Card>
+        ) : null}
         <Card className="p-5">
           <div className="grid gap-3 md:grid-cols-2">
-            <Field label="Variant name">
+            <Field label={isBase ? "Base CV name" : "Angle name"}>
               <input className="input" value={data.name} onChange={(e) => patch({ name: e.target.value })} />
             </Field>
             <Field label="Career angle" hint="Free text. Used as a label and as a fallback summary key.">
@@ -171,18 +183,26 @@ export function VariantEditor({
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-serif text-lg font-bold">Sections</h2>
-              <p className="hint">Include the sections this angle should show, then set their order.</p>
+              <p className="hint">
+                {isBase
+                  ? "The canonical base CV usually shows every section. Set the order here."
+                  : "Preferred sections for this angle. Tailoring can still use any section in your memory."}
+              </p>
             </div>
-            <select
-              className="rounded border border-stone-200 bg-white px-2 py-1 text-xs"
-              value={data.options.pageTarget}
-              onChange={(e) =>
-                patch({ options: { ...data.options, pageTarget: Number(e.target.value) === 2 ? 2 : 1 } })
-              }
-            >
-              <option value={1}>1 page</option>
-              <option value={2}>2 pages</option>
-            </select>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-stone-500">{isBase ? "Base target" : "Preview target"}</span>
+              <select
+                className="rounded border border-stone-200 bg-white px-2 py-1 text-xs"
+                value={data.options.pageTarget}
+                onChange={(e) =>
+                  patch({ options: { ...data.options, pageTarget: Number(e.target.value) === 2 ? 2 : 1 } })
+                }
+                aria-label={isBase ? "Base CV page target" : "Angle preview page target"}
+              >
+                <option value={1}>1 page</option>
+                <option value={2}>2 pages</option>
+              </select>
+            </div>
           </div>
 
           {included.length ? (
@@ -298,9 +318,11 @@ export function VariantEditor({
           <button type="button" className="btn-secondary" onClick={save} disabled={busy || building}>
             {busy ? "Saving…" : "Save"}
           </button>
-          <button type="button" className="btn-danger ml-auto" onClick={remove}>
-            Delete
-          </button>
+          {isBase ? null : (
+            <button type="button" className="btn-danger ml-auto" onClick={remove}>
+              Delete
+            </button>
+          )}
         </div>
       </div>
 
@@ -321,6 +343,9 @@ export function VariantEditor({
               <div className="flex flex-wrap gap-2">
                 <button type="button" className="btn-secondary px-2 py-1 text-xs" onClick={() => setEditing(true)}>
                   Edit with a prompt
+                </button>
+                <button type="button" className="btn-secondary px-2 py-1 text-xs" onClick={() => setRefining(true)}>
+                  Pin / exclude
                 </button>
                 <a className="btn-secondary px-2 py-1 text-xs" href={`/api/documents/${build.documentId}?format=pdf&download=1`}>
                   PDF
@@ -382,19 +407,36 @@ export function VariantEditor({
       </div>
 
       {build ? (
-        <CvEditPanel
-          open={editing}
-          documentId={build.documentId}
-          onClose={() => setEditing(false)}
-          onEdited={(outcome) =>
-            setBuild({
-              documentId: outcome.documentId,
-              pageCount: outcome.pageCount,
-              warnings: outcome.warnings,
-              atsPreview: outcome.atsPreview ?? "",
-            })
-          }
-        />
+        <>
+          <CvEditPanel
+            open={editing}
+            documentId={build.documentId}
+            onClose={() => setEditing(false)}
+            onEdited={(outcome) =>
+              setBuild({
+                documentId: outcome.documentId,
+                pageCount: outcome.pageCount,
+                warnings: outcome.warnings,
+                atsPreview: outcome.atsPreview ?? "",
+              })
+            }
+          />
+          {refining ? (
+            <CvRefinePanel
+              documentId={build.documentId}
+              onClose={() => setRefining(false)}
+              onRefined={(outcome) => {
+                setBuild({
+                  documentId: outcome.documentId,
+                  pageCount: outcome.pageCount,
+                  warnings: outcome.warnings,
+                  atsPreview: outcome.atsPreview ?? "",
+                });
+                router.refresh();
+              }}
+            />
+          ) : null}
+        </>
       ) : null}
     </div>
   );

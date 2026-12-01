@@ -6,6 +6,7 @@ import type { JobAnalysis, TailorResult } from "@/lib/profile";
 import { Badge, Card, Field } from "@/components/ui";
 import { CoverLetterPanel, type LetterVersion } from "@/components/cover-letter-panel";
 import { CvEditPanel } from "@/components/cv-edit-panel";
+import { CvRefinePanel } from "@/components/cv-refine-panel";
 import { PdfPreview } from "@/components/pdf-preview";
 
 type JobData = {
@@ -16,6 +17,7 @@ type JobData = {
   description: string;
   notes: string;
   status: string;
+  pageTarget: 1 | 2;
   analysis: JobAnalysis | null;
   result: TailorResult | null;
 };
@@ -48,7 +50,10 @@ export function JobWorkspace({
   const [sourceUrl, setSourceUrl] = useState(job.sourceUrl);
   const [description, setDescription] = useState(job.description);
   const [notes, setNotes] = useState(job.notes);
-  const [variantId, setVariantId] = useState(defaultVariantId ?? variants[0]?.id ?? "");
+  const [pageTarget, setPageTarget] = useState<1 | 2>(job.pageTarget);
+  const [variantId, setVariantId] = useState(
+    defaultVariantId && variants.some((variant) => variant.id === defaultVariantId) ? defaultVariantId : "",
+  );
   const [busy, setBusy] = useState<"" | "save" | "fetch" | "tailor">("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -60,6 +65,10 @@ export function JobWorkspace({
   const [pageCount, setPageCount] = useState(versions[0]?.pageCount ?? 0);
   const [showFullDescription, setShowFullDescription] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [refining, setRefining] = useState(false);
+  const [savingAngle, setSavingAngle] = useState(false);
+  const [angleName, setAngleName] = useState("");
+  const [angleBusy, setAngleBusy] = useState(false);
 
   async function save(): Promise<boolean> {
     setBusy("save");
@@ -69,7 +78,7 @@ export function JobWorkspace({
       const response = await fetch(`/api/jobs/${job.id}`, {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ company, role, sourceUrl, description, notes }),
+        body: JSON.stringify({ company, role, sourceUrl, description, notes, pageTarget }),
       });
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "Could not save.");
@@ -119,7 +128,7 @@ export function JobWorkspace({
       const saved = await fetch(`/api/jobs/${job.id}`, {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ company, role, sourceUrl, description, notes }),
+        body: JSON.stringify({ company, role, sourceUrl, description, notes, pageTarget }),
       });
       if (!saved.ok) {
         const data = (await saved.json()) as { error?: string };
@@ -129,7 +138,7 @@ export function JobWorkspace({
       const response = await fetch(`/api/jobs/${job.id}/tailor`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ variantId: variantId || undefined, notes }),
+        body: JSON.stringify({ variantId: variantId || null, notes }),
       });
       const data = (await response.json()) as {
         documentId?: string;
@@ -168,6 +177,33 @@ export function JobWorkspace({
       setError(err instanceof Error ? err.message : "Could not tailor the CV.");
     } finally {
       setBusy("");
+    }
+  }
+
+  async function saveAngle() {
+    if (!documentId || !angleName.trim() || angleBusy) return;
+    setAngleBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/variants", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: angleName.trim(),
+          track: analysis?.track || "general",
+          fromDocumentId: documentId,
+        }),
+      });
+      const data = (await response.json()) as { variant?: { id: string }; error?: string };
+      if (!response.ok || !data.variant) throw new Error(data.error || "Could not save the angle.");
+      setVariantId(data.variant.id);
+      setSavingAngle(false);
+      setStatus("Saved this angle and attached it to this application. It is now an optional preset.");
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the angle.");
+    } finally {
+      setAngleBusy(false);
     }
   }
 
@@ -224,6 +260,18 @@ export function JobWorkspace({
               <textarea className="input min-h-16" value={notes} onChange={(e) => setNotes(e.target.value)} />
             </Field>
           </div>
+          <div className="mt-3 max-w-xs">
+            <Field label="Page target" hint="This application’s ceiling, not a standing setting.">
+              <select
+                className="input"
+                value={pageTarget}
+                onChange={(e) => setPageTarget(Number(e.target.value) === 2 ? 2 : 1)}
+              >
+                <option value={1}>1 page</option>
+                <option value={2}>2 pages</option>
+              </select>
+            </Field>
+          </div>
           <div className="mt-4 flex flex-wrap gap-2">
             <button type="button" className="btn-primary" onClick={tailor} disabled={busy !== "" || !description.trim()}>
               {busy === "tailor" ? "Tailoring…" : "Tailor CV to this job"}
@@ -246,9 +294,10 @@ export function JobWorkspace({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-serif text-lg font-bold">Tailoring brief</h2>
-            <p className="hint">Choose the variant the model should start from.</p>
+            <p className="hint">The model reads your full memory. A saved angle only nudges positioning.</p>
           </div>
           <select className="input max-w-xs" value={variantId} onChange={(e) => setVariantId(e.target.value)}>
+            <option value="">No saved angle</option>
             {variants.map((variant) => (
               <option key={variant.id} value={variant.id}>
                 {variant.name} ({variant.track})
@@ -386,6 +435,9 @@ export function JobWorkspace({
                 <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={() => setEditing(true)}>
                   Edit with a prompt
                 </button>
+                <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={() => setRefining(true)}>
+                  Pin / exclude
+                </button>
                 <a className="btn-primary px-3 py-1.5 text-xs" href={`/api/documents/${documentId}?format=pdf&download=1`}>
                   Download
                 </a>
@@ -436,20 +488,88 @@ export function JobWorkspace({
             </a>
           </div>
         ) : null}
+
+        {documentId ? (
+          <Card className="mt-3 p-4">
+            {savingAngle ? (
+              <div className="space-y-2">
+                <Field label="Angle name">
+                  <input
+                    className="input"
+                    value={angleName}
+                    onChange={(event) => setAngleName(event.target.value)}
+                    placeholder="e.g. Clinical operations"
+                    autoFocus
+                  />
+                </Field>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="btn-primary text-xs"
+                    onClick={saveAngle}
+                    disabled={angleBusy || !angleName.trim()}
+                  >
+                    {angleBusy ? "Saving…" : "Save angle"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary text-xs"
+                    onClick={() => setSavingAngle(false)}
+                    disabled={angleBusy}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="max-w-xs text-xs leading-relaxed text-stone-500">
+                  Happy with this direction? Save it as an optional angle for future applications.
+                </p>
+                <button
+                  type="button"
+                  className="btn-secondary text-xs"
+                  onClick={() => {
+                    setSavingAngle(true);
+                    setAngleName(analysis?.track || role || "Saved angle");
+                  }}
+                >
+                  Save this angle
+                </button>
+              </div>
+            )}
+          </Card>
+        ) : null}
       </div>
 
       {documentId ? (
-        <CvEditPanel
-          open={editing}
-          documentId={documentId}
-          onClose={() => setEditing(false)}
-          onEdited={(outcome) => {
-            setDocumentId(outcome.documentId);
-            setPageCount(outcome.pageCount);
-            setWarnings(outcome.warnings);
-            router.refresh();
-          }}
-        />
+        <>
+          <CvEditPanel
+            open={editing}
+            documentId={documentId}
+            onClose={() => setEditing(false)}
+            onEdited={(outcome) => {
+              setDocumentId(outcome.documentId);
+              setPageCount(outcome.pageCount);
+              setWarnings(outcome.warnings);
+              setFitChanges([]);
+              router.refresh();
+            }}
+          />
+          {refining ? (
+            <CvRefinePanel
+              documentId={documentId}
+              onClose={() => setRefining(false)}
+              onRefined={(outcome) => {
+                setDocumentId(outcome.documentId);
+                setPageCount(outcome.pageCount);
+                setWarnings(outcome.warnings);
+                setFitChanges([]);
+                router.refresh();
+              }}
+            />
+          ) : null}
+        </>
       ) : null}
     </div>
   );

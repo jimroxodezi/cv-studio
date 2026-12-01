@@ -22,10 +22,16 @@ const cvEntrySchema = entrySchema.extend({
   projects: z.array(entrySchema).max(20).default([]),
 });
 
+const cvPinsSchema = z.object({
+  sectionIds: z.array(z.string().min(1).max(80)).max(30).default([]),
+  entryIds: z.array(z.string().min(1).max(120)).max(400).default([]),
+});
+
 export const cvDocumentSchema = z.object({
   identity: identitySchema,
   summary: z.string().max(2000).default(""),
   headline: z.string().max(240).optional(),
+  pins: cvPinsSchema.optional(),
   sections: z
     .array(
       z.discriminatedUnion("kind", [
@@ -265,6 +271,94 @@ export function applyCvEdit(source: CvDocument, edit: CvEdit, profile: ProfileDa
     }
 
     sections.push({ id: base.id, title, kind: "text", text: incoming.text.trim().slice(0, 4000) });
+  }
+
+  // Pins are a hard constraint on AI edits: if the model drops a pinned
+  // section or row, put the original back. Pin means "keep", not "freeze":
+  // bullets that are still present keep the model's wording.
+  const pins = source.pins ?? { sectionIds: [], entryIds: [] };
+  let restoredPins = 0;
+
+  for (const sectionId of pins.sectionIds) {
+    if (sections.some((section) => section.id === sectionId)) continue;
+    const original = sourceSections.get(sectionId);
+    if (!original) continue;
+    const sourceIndex = source.sections.findIndex((section) => section.id === sectionId);
+    sections.splice(
+      Math.min(sourceIndex >= 0 ? sourceIndex : sections.length, sections.length),
+      0,
+      structuredClone(original),
+    );
+    restoredPins += 1;
+  }
+
+  for (const entryId of pins.entryIds) {
+    const sourceSection = source.sections.find(
+      (section) =>
+        section.kind === "entries" &&
+        (section.entries.some((entry) => entry.id === entryId) ||
+          section.entries.some((entry) => entry.projects?.some((project) => project.id === entryId))),
+    );
+    if (!sourceSection || sourceSection.kind !== "entries") continue;
+
+    let targetSection = sections.find((section) => section.id === sourceSection.id);
+    // If the edit dropped the whole section, the pin still wins: restore the
+    // section from the source so the pinned row is never lost. A user who
+    // deliberately removed a section did so through a refine action, which
+    // also removes the pins inside it.
+    if (!targetSection || targetSection.kind !== "entries") {
+      const original = sourceSections.get(sourceSection.id);
+      if (!original || original.kind !== "entries") continue;
+      const sourceIndex = source.sections.findIndex((section) => section.id === sourceSection.id);
+      targetSection = structuredClone(original);
+      sections.splice(Math.min(sourceIndex >= 0 ? sourceIndex : sections.length, sections.length), 0, targetSection);
+      restoredPins += 1;
+      continue;
+    }
+
+    const direct = sourceSection.entries.find((entry) => entry.id === entryId);
+    if (direct) {
+      if (!targetSection.entries.some((entry) => entry.id === entryId)) {
+        const sourceIndex = sourceSection.entries.findIndex((entry) => entry.id === entryId);
+        targetSection.entries.splice(
+          Math.min(sourceIndex, targetSection.entries.length),
+          0,
+          structuredClone(direct),
+        );
+        restoredPins += 1;
+      }
+      continue;
+    }
+
+    const parent = sourceSection.entries.find((entry) =>
+      entry.projects?.some((project) => project.id === entryId),
+    );
+    const project = parent?.projects?.find((item) => item.id === entryId);
+    if (!parent || !project) continue;
+    let targetParent = targetSection.entries.find((entry) => entry.id === parent.id);
+    if (!targetParent) {
+      const sourceIndex = sourceSection.entries.findIndex((entry) => entry.id === parent.id);
+      targetParent = structuredClone(parent);
+      targetSection.entries.splice(
+        Math.min(sourceIndex >= 0 ? sourceIndex : targetSection.entries.length, targetSection.entries.length),
+        0,
+        targetParent,
+      );
+      restoredPins += 1;
+      continue;
+    }
+    const projects = targetParent.projects ?? [];
+    if (projects.some((item) => item.id === entryId)) continue;
+    const sourceIndex = (parent.projects ?? []).findIndex((item) => item.id === entryId);
+    projects.splice(Math.min(sourceIndex, projects.length), 0, structuredClone(project));
+    targetParent.projects = projects;
+    restoredPins += 1;
+  }
+
+  if (restoredPins) {
+    notes.push(
+      `Kept ${restoredPins} pinned item${restoredPins === 1 ? "" : "s"} the edit tried to remove.`,
+    );
   }
 
   const document: CvDocument = {

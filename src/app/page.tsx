@@ -13,8 +13,8 @@ const steps = [
   },
   {
     n: "02",
-    title: "Make as many variants as you need",
-    body: "A hospital CV, a teaching CV, a research CV — each variant picks the sections and entries that fit that angle, and builds a clean, ATS-readable LaTeX CV that runs as long as its content honestly needs.",
+    title: "Get a base CV, then tailor it",
+    body: "The studio builds one canonical base CV from your whole memory. For each application it selects the highest-signal evidence from that same memory, fits the page target, and compiles a clean, ATS-readable LaTeX CV. Optional saved angles only nudge positioning — they never hide relevant evidence.",
   },
   {
     n: "03",
@@ -60,9 +60,9 @@ export default async function HomePage() {
             </h1>
             <p className="mt-5 max-w-xl text-base leading-relaxed text-stone-600 sm:mt-6 sm:text-lg">
               CV Studio keeps a single source of truth for your professional history, then
-              turns it into angle-specific CVs and job-specific applications — typeset in
-              LaTeX, readable by applicant tracking systems, and honest about what your
-              evidence actually supports.
+              turns it into one base CV and job-specific applications — typeset in LaTeX,
+              readable by applicant tracking systems, and honest about what your evidence
+              actually supports.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href="/login" className="btn-primary px-5 py-2.5">

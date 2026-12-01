@@ -89,10 +89,19 @@ export const variants = pgTable(
     sectionIds: jsonb("section_ids").$type<string[]>().notNull(),
     entryIds: jsonb("entry_ids").$type<string[]>().notNull(),
     options: jsonb("options").$type<{ pageTarget: 1 | 2 }>().notNull(),
+    /**
+     * Exactly one row per user is the canonical base CV. The rest are optional
+     * saved angles that act as a soft prior when tailoring. The partial unique
+     * index below keeps the invariant even if two requests race.
+     */
+    isBase: boolean("is_base").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index("variants_user_idx").on(table.userId)],
+  (table) => [
+    index("variants_user_idx").on(table.userId),
+    uniqueIndex("variants_user_base_unique").on(table.userId).where(sql`${table.isBase}`),
+  ],
 );
 
 /**
@@ -129,6 +138,8 @@ export const jobs = pgTable(
     sourceUrl: text("source_url").notNull().default(""),
     description: text("description").notNull().default(""),
     notes: text("notes").notNull().default(""),
+    /** Page ceiling for this application. The posting, not the angle, owns it. */
+    pageTarget: integer("page_target").notNull().default(1),
     status: text("status").notNull().default("draft"),
     analysis: jsonb("analysis").$type<JobAnalysis>(),
     result: jsonb("result").$type<TailorResult>(),

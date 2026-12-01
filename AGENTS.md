@@ -41,8 +41,12 @@ Warnings are advisory, never blocking: the user decides what to send.
 src/app/                 routes; (app)/ is the signed-in shell
 src/app/api/             profile, variants, jobs, documents, cover-letter
 src/lib/profile.ts       zod schema for the memory; normalizeProfileData migrates old JSON
-src/lib/cv-document.ts   variant + tailored result -> CvDocument
-src/lib/cv-edit.ts       CvDocument + model edit -> merged CvDocument (pins identity)
+src/lib/base-cv.ts       ensure the one canonical base CV; import reset; re-exports page target
+src/lib/page-target.ts   infer 1/2 pages from the memory's years of evidence
+src/lib/cv-document.ts   profile + tailored result (optional angle prior) -> CvDocument
+src/lib/cv-edit.ts       CvDocument + model edit -> merged CvDocument (pins identity and user pins)
+src/lib/cv-refine.ts     deterministic pin / exclude / emphasise controls on a CvDocument
+src/lib/document-source.ts rebuild the editable CvDocument behind a compiled PDF
 src/lib/latex/render.ts  CV -> LaTeX body
 src/lib/latex/letter.ts  cover letter -> LaTeX body
 src/lib/latex/compile.ts pdflatex in a temp dir; preamble.tex or letter-preamble.tex
@@ -81,11 +85,31 @@ drizzle/                 migrations; the container applies them on start
   second, clean up on failure); a rebuild writes a fresh object and deletes the
   old one; deleting a job must remove its objects after the row cascade. A
   `pg_dump` is therefore not a full backup — the bucket needs its own copy.
-- **A generated CV is edited by prompt, never by editing LaTeX by hand.** Each build
-  stores its structured source in `documents.meta.document`. An edit runs through
-  `applyCvEdit`, which pins every entry's heading, employer, location and dates from
-  that source, refuses ids and skill items the memory does not contain, re-runs the
-  number checks, and saves a new version. Never let an edit add a fact.
+- **A generated CV is edited by prompt or by structured controls, never by editing
+  LaTeX by hand.** Each build stores its structured source in
+  `documents.meta.document`. A prompt edit runs through `applyCvEdit`, which pins every
+  entry's heading, employer, location and dates from that source, refuses ids and skill
+  items the memory does not contain, re-runs the number checks, and saves a new
+  version. `cv-refine.ts` applies pin / exclude / emphasise deterministically and
+  recompiles. Pins live in `CvDocument.pins`; `applyCvEdit` restores a pinned section
+  or row the model tried to drop. Never let an edit add a fact.
+- **The application owns the page target; a saved angle never filters the memory.**
+  `jobs.page_target` is the ceiling for that posting, and `suggestPageTarget` only
+  seeds the form. A variant (angle) is an optional soft prior: the prompt may use any
+  row in the memory when the posting calls for it, and `buildTailoredDocument` must
+  never filter entries by `variant.entryIds`. The old hard-filter behaviour hid
+  relevant evidence.
+- **A prompt edit is one model call plus one compile.** It must not trigger the
+  multi-pass auto-fit loop: the user's instruction is the edit, and chaining four more
+  model calls is what made edits feel endless. `fitToTarget({ enforceTarget: false })`
+  compiles and warns instead. The build and tailor flows may auto-fit, but
+  `fitToTarget` has a wall-clock budget (`maxTotalMs`), and the provider has its own
+  timeout (`LLM_TIMEOUT_MS`, default 90s). A failed provider key returns immediately
+  with a Settings instruction, not a spinner.
+- **Exactly one canonical base CV per user.** `variants.is_base` plus the partial
+  unique index enforces it; `ensureBaseVariant` creates or repairs it lazily. A full
+  import resets it to the new memory. The base is permanent (`DELETE` refuses it) and
+  the bulk angle delete must exclude it.
 - **Every new document kind** needs: a preamble (or reuse one), a renderer, storage
   in `documents` with a distinct `kind`, a filter wherever documents are listed, and
   a decision on whether it stores an editable source for prompt edits (CVs use
@@ -99,7 +123,8 @@ drizzle/                 migrations; the container applies them on start
   and a horizontal nav; new pages must not introduce horizontal scroll, and iframes,
   tables and action bars need a mobile size.
 - **Section and entry ids are user data.** When the memory changes shape, run
-  `repointVariants` so variants never point at ids that no longer exist.
+  `repointVariants` so angles and the base never point at ids that no longer exist.
+  Group ids count too: `sectionEntryIds` is the source of truth, not entries alone.
 
 ## Deploying
 

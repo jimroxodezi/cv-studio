@@ -12,6 +12,7 @@ import {
   snapshotProfile,
 } from "@/lib/snapshots";
 import { normalizeProfileData } from "@/lib/profile";
+import { resetBaseVariant } from "@/lib/base-cv";
 
 export const dynamic = "force-dynamic";
 
@@ -62,6 +63,8 @@ export async function POST(request: NextRequest, { params }: Params) {
     }
 
     const repointed = await repointVariants(user.id, data);
+    // A restore is a different memory, so the canonical base should follow it.
+    await resetBaseVariant(user.id, data);
 
     return json({
       ok: true,

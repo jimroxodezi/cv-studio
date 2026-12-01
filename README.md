@@ -1,15 +1,21 @@
 # CV Studio
 
 A multi-user web app around the CV system in the parent folder: one career
-memory per person, several CV variants, and a tailored LaTeX CV for every job
-application. Built for a small group of friends, not a public job board.
+memory per person, one canonical base CV, optional saved angles, and a tailored
+LaTeX CV for every job application. Built for a small group of friends, not a
+public job board.
 
 - **Career memory** — a structured, editable source of truth built from a pasted
   dump, PDF, DOCX, or manual entry.
-- **Variants** — saved career angles (AI, backend, telecom, research, general)
-  that select entries and compile a base CV.
-- **Applications** — paste a posting or a link, get keyword coverage, gaps,
-  rewritten bullets, a PDF, and the `.tex` source. Every build is versioned.
+- **Base CV** — one canonical general CV generated from the whole memory,
+  editable by prompt, pin/exclude controls, or direct section changes.
+- **Applications** — paste a posting or a link. The studio selects from the full
+  memory, gets keyword coverage and gaps, rewrites bullets, and compiles a PDF
+  plus the `.tex` source. The page target belongs to the application. Every
+  build is versioned.
+- **Saved angles** — optional presets for genuinely different positionings. An
+  angle is a soft prior, never a filter: tailoring can still use any evidence
+  the posting calls for. Save one from a good tailored CV.
 - **Cover letters** — written from the posting and the memory, checked against a
   list of template phrases, and editable line by line before the PDF is rebuilt.
 - **Snapshots** — clearing, importing a new dump and restoring all snapshot the

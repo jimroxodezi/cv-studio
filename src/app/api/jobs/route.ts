@@ -14,6 +14,8 @@ const createSchema = z.object({
   role: z.string().max(160).optional().default(""),
   sourceUrl: z.string().max(1000).optional().default(""),
   description: z.string().max(80_000).optional().default(""),
+  /** The page ceiling belongs to the application, not to a saved angle. */
+  pageTarget: z.union([z.literal(1), z.literal(2)]).optional().default(1),
   variantId: z.string().uuid().optional().nullable(),
 });
 
@@ -60,6 +62,7 @@ export async function POST(request: NextRequest) {
         role,
         sourceUrl,
         description,
+        pageTarget: body.pageTarget,
         variantId: body.variantId ?? null,
       })
       .returning();

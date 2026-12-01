@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { documents, variants } from "@/lib/db/schema";
@@ -17,7 +17,11 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   const db = getDb();
   const [job, variantRows, versionRows] = await Promise.all([
     getOwnedJob(user.id, id),
-    db.select().from(variants).where(eq(variants.userId, user.id)).orderBy(desc(variants.updatedAt)),
+    db
+      .select()
+      .from(variants)
+      .where(and(eq(variants.userId, user.id), eq(variants.isBase, false)))
+      .orderBy(desc(variants.updatedAt)),
     db
       .select({
         id: documents.id,
@@ -53,7 +57,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
             </Link>
             {job.variantId ? (
               <Link href={`/variants/${job.variantId}`} className="btn-secondary">
-                Base variant
+                Saved angle
               </Link>
             ) : null}
           </>
@@ -68,6 +72,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           description: job.description,
           notes: job.notes,
           status: job.status,
+          pageTarget: job.pageTarget === 2 ? 2 : 1,
           analysis: job.analysis ?? null,
           result: job.result ?? null,
         }}
@@ -87,7 +92,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           createdAt: row.createdAt.toISOString(),
           letter: (row.meta as { letter?: LetterVersion["letter"] }).letter ?? null,
         }))}
-        defaultVariantId={job.variantId ?? orderedVariants[0]?.id}
+        defaultVariantId={job.variantId ?? undefined}
       />
     </div>
   );

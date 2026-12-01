@@ -5,16 +5,6 @@ import { useRouter } from "next/navigation";
 import type { ImportResult, ProfileSection, ProfileSuggestion } from "@/lib/profile";
 import { Badge, Card } from "@/components/ui";
 
-function selectionIds(profile: ImportResult["profile"]): string[] {
-  return profile.sections.flatMap((section) =>
-    section.kind === "entries"
-      ? section.entries.map((entry) => entry.id)
-      : section.kind === "groups"
-        ? section.groups.map((group) => group.id)
-        : [],
-  );
-}
-
 function SectionSummary({ section }: { section: ProfileSection }) {
   const count =
     section.kind === "entries" ? section.entries.length : section.kind === "groups" ? section.groups.length : 0;
@@ -81,7 +71,6 @@ export function ImportDump() {
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<ImportResult | null>(null);
-  const [selectedTracks, setSelectedTracks] = useState<string[]>([]);
 
   async function extract(event: React.FormEvent) {
     event.preventDefault();
@@ -96,7 +85,6 @@ export function ImportDump() {
       const data = (await response.json()) as ImportResult & { error?: string };
       if (!response.ok) throw new Error(data.error || "Could not read that dump.");
       setResult(data);
-      setSelectedTracks(data.suggestedTracks.slice(0, 4));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not read that dump.");
     } finally {
@@ -118,45 +106,9 @@ export function ImportDump() {
       const saved = (await save.json()) as { error?: string };
       if (!save.ok) throw new Error(saved.error || "Could not save the memory.");
 
-      const sectionIds = result.profile.sections.map((section) => section.id);
-      const entryIds = selectionIds(result.profile);
-
-      // Keep existing variants usable: point their selections at the new sections.
-      const existingResponse = await fetch("/api/variants");
-      if (existingResponse.ok) {
-        const existing = (await existingResponse.json()) as {
-          variants?: Array<{
-            id: string;
-            name: string;
-            track: string;
-            summary: string;
-            options: { pageTarget: 1 | 2 };
-          }>;
-        };
-        for (const variant of existing.variants ?? []) {
-          await fetch(`/api/variants/${variant.id}`, {
-            method: "PUT",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              name: variant.name,
-              track: variant.track,
-              summary: variant.summary,
-              sectionIds,
-              entryIds,
-              options: { pageTarget: variant.options?.pageTarget === 2 ? 2 : 1 },
-            }),
-          });
-        }
-      }
-
-      for (const track of selectedTracks) {
-        await fetch("/api/variants", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ name: track.charAt(0).toUpperCase() + track.slice(1), track }),
-        });
-      }
-      router.push(selectedTracks.length ? "/variants" : "/profile");
+      // The server repoints saved angles and resets the canonical base CV to
+      // the new memory. Send the user to the base so they can review it.
+      router.push("/base");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the memory.");
@@ -224,6 +176,12 @@ export function ImportDump() {
               contact details until you add history.
             </p>
           )}
+          {result.suggestedTracks.length ? (
+            <p className="mt-4 text-xs leading-relaxed text-stone-500">
+              Suggested directions: {result.suggestedTracks.join(", ")}. Angles are optional presets now — save
+              one from a tailored CV when it is genuinely useful.
+            </p>
+          ) : null}
         </Card>
 
         {result.suggestions.length ? (
@@ -248,41 +206,6 @@ export function ImportDump() {
           </Card>
         ) : null}
 
-        <Card className="p-6">
-          <h3 className="font-serif text-lg font-bold">Create starting variants</h3>
-          <p className="hint mb-3">
-            Each one starts with all of your sections. You can hide sections and entries after.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {result.suggestedTracks.length ? (
-              result.suggestedTracks.map((track) => {
-                const checked = selectedTracks.includes(track);
-                return (
-                  <label
-                    key={track}
-                    className={`flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-sm ${
-                      checked ? "border-amber-400 bg-amber-50 text-amber-900" : "border-stone-200 bg-white text-stone-600"
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={(e) =>
-                        setSelectedTracks((current) =>
-                          e.target.checked ? [...current, track] : current.filter((item) => item !== track),
-                        )
-                      }
-                    />
-                    {track}
-                  </label>
-                );
-              })
-            ) : (
-              <p className="hint">No suggestions. You can create variants by hand.</p>
-            )}
-          </div>
-        </Card>
-
         {error ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
 
         <div className="flex flex-wrap gap-2">
@@ -294,8 +217,8 @@ export function ImportDump() {
           </button>
         </div>
         <p className="hint">
-          This replaces the current career memory. Existing variants are re-pointed at the new sections; their bullet
-          content stays yours.
+          This replaces the current career memory. Your base CV is rebuilt from it, and saved angles are re-pointed
+          at the new sections. You will land on the base CV to review it.
         </p>
       </div>
     );

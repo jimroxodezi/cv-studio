@@ -37,7 +37,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     const documentId = await createDocument(user.id, fit.compiled.pdf, {
       variantId: variant.id,
       kind: "variant",
-      label: `${variant.name} — base CV`,
+      label: variant.isBase ? "Base CV" : `${variant.name} — saved angle`,
       latex: fit.compiled.latex,
       pageCount: fit.compiled.pageCount,
       atsText: fit.compiled.atsText,

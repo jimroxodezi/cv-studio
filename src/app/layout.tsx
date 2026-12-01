@@ -5,7 +5,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "CV Studio — one career memory, every application",
   description:
-    "Turn your professional history into a career memory, keep several CV variants, and tailor a LaTeX CV to any job.",
+    "Turn your professional history into a career memory, one canonical base CV, and a tailored LaTeX CV for any job.",
   applicationName: "CV Studio",
 };
 

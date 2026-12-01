@@ -41,6 +41,11 @@ export function entryBudget(pageTarget: number): number {
   return pageTarget >= 2 ? 14 : 8;
 }
 
+/** Grouped lists (skills, languages) print one line each. */
+export function groupBudget(pageTarget: number): number {
+  return pageTarget >= 2 ? 8 : 5;
+}
+
 export type FitOutcome = {
   document: CvDocument;
   compiled: CompileResult;
@@ -56,26 +61,6 @@ export type FitOutcome = {
   /** Top-level rows and nested projects in the final document. */
   entryCount: number;
 };
-
-/** Rough detection for edits whose whole point is page fit. */
-export function isLengthInstruction(instruction: string): boolean {
-  const text = instruction.toLowerCase();
-  return (
-    /\bpages?\b/.test(text) ||
-    /\bfit\b/.test(text) ||
-    /\bshort(er|en)?\b/.test(text) ||
-    /\blength\b/.test(text) ||
-    /\btight(er|en)?\b/.test(text) ||
-    /\btrim\b/.test(text) ||
-    /\bcut down\b/.test(text) ||
-    /\bshrink\b/.test(text) ||
-    /\bcondense\b/.test(text) ||
-    /\bconcise\b/.test(text) ||
-    /\bcompact\b/.test(text) ||
-    /\bdense\b/.test(text) ||
-    /\bsqueeze\b/.test(text)
-  );
-}
 
 function countEntries(document: CvDocument): number {
   let total = 0;
@@ -106,6 +91,14 @@ function countLongBullets(document: CvDocument, maxWords: number): number {
   return total;
 }
 
+function countGroups(document: CvDocument): number {
+  let total = 0;
+  for (const section of document.sections) {
+    if (section.kind === "groups") total += section.groups.filter((group) => group.items.length).length;
+  }
+  return total;
+}
+
 function countBullets(document: CvDocument): number {
   let total = 0;
   for (const section of document.sections) {
@@ -121,7 +114,7 @@ function countBullets(document: CvDocument): number {
 }
 
 type FitIssue = {
-  kind: "pages" | "orphan" | "bullets" | "entries" | "summary" | "length";
+  kind: "pages" | "orphan" | "bullets" | "entries" | "groups" | "summary" | "length";
   line: string;
 };
 
@@ -135,6 +128,7 @@ function fitIssues(options: {
   lastPageLines: number;
   bulletCount: number;
   entryCount: number;
+  groupCount: number;
   summaryWords: number;
   longBullets: number;
 }): FitIssue[] {
@@ -169,6 +163,14 @@ function fitIssues(options: {
     });
   }
 
+  const lists = groupBudget(options.pageTarget);
+  if (options.groupCount > lists) {
+    issues.push({
+      kind: "groups",
+      line: `It prints ${options.groupCount} grouped lists; a ${options.pageTarget}-page CV reads better with at most ${lists}. Merge or drop the least relevant lines, keeping only items the posting needs.`,
+    });
+  }
+
   if (options.summaryWords > 45) {
     issues.push({
       kind: "summary",
@@ -186,15 +188,27 @@ function fitIssues(options: {
   return issues;
 }
 
-function fitInstruction(issues: FitIssue[]): string {
-  return [
+function fitInstruction(issues: FitIssue[], pins?: CvDocument["pins"]): string {
+  const lines = [
     "Revise this CV for length and signal. It is too long or too noisy for its target.",
     ...issues.map((issue) => issue.line),
     "Cut whole sections, entries, nested projects, and bullets that least support this application, weakest first.",
     "A bullet is weak when it restates a duty the job title implies, carries no result or scope, repeats evidence already on the page, or belongs to an older or less relevant role.",
     "Keep 4–6 bullets for the current or most relevant role, 3–4 for recent roles, and 1–2 for older ones.",
     "Do not shrink wording, spacing, or margins to fake the fit, and do not invent, merge, or pad facts.",
-  ].join(" ");
+  ];
+
+  if (pins?.sectionIds.length) {
+    lines.push(`Keep these pinned sections: ${pins.sectionIds.join(", ")}.`);
+  }
+  if (pins?.entryIds.length) {
+    lines.push(`Keep these pinned rows: ${pins.entryIds.join(", ")}.`);
+  }
+  if (pins?.sectionIds.length || pins?.entryIds.length) {
+    lines.push("Cut unpinned content first; never remove a pinned item.");
+  }
+
+  return lines.join(" ");
 }
 
 /**
@@ -213,18 +227,27 @@ export async function fitToTarget(options: {
   profile: ProfileData;
   document: CvDocument;
   pageTarget: number;
-  /** False compiles once and returns, e.g. for edits unrelated to length. */
+  /** False compiles once and returns, e.g. for a prompt edit. */
   enforceTarget: boolean;
+  /** Hard wall-clock budget for automatic trimming, in milliseconds. */
+  maxTotalMs?: number;
 }): Promise<FitOutcome> {
   let document = options.document;
   const trimChanges: string[] = [];
   const trimWarnings: string[] = [];
   let compiled = await compileCv(renderBody(document));
   let passes = 0;
+  const startedAt = Date.now();
+  const maxTotalMs = options.maxTotalMs ?? 180_000;
 
-  while (options.enforceTarget && passes < MAX_TRIM_PASSES) {
+  while (
+    options.enforceTarget &&
+    passes < MAX_TRIM_PASSES &&
+    Date.now() - startedAt < maxTotalMs
+  ) {
     const bulletCount = countBullets(document);
     const entryCount = countEntries(document);
+    const groupCount = countGroups(document);
     const lastPageLines = compiled.pageLines[compiled.pageLines.length - 1] ?? 0;
     const issues = fitIssues({
       pageTarget: options.pageTarget,
@@ -232,6 +255,7 @@ export async function fitToTarget(options: {
       lastPageLines,
       bulletCount,
       entryCount,
+      groupCount,
       summaryWords: wordCount(document.summary),
       longBullets: countLongBullets(document, 35),
     });
@@ -242,7 +266,7 @@ export async function fitToTarget(options: {
       user: options.user,
       profile: options.profile,
       document,
-      instruction: fitInstruction(issues),
+      instruction: fitInstruction(issues, document.pins),
       pageCount: compiled.pageCount,
       pageTarget: options.pageTarget,
     });
@@ -260,9 +284,16 @@ export async function fitToTarget(options: {
     compiled = await compileCv(renderBody(document));
   }
 
+  if (options.enforceTarget && Date.now() - startedAt >= maxTotalMs) {
+    trimWarnings.push(
+      `Automatic fitting stopped after ${Math.round(maxTotalMs / 1000)} seconds to avoid an endless edit. Review the length before sending, or ask for a shorter version again.`,
+    );
+  }
+
   const lastPageLines = compiled.pageLines[compiled.pageLines.length - 1] ?? 0;
   const bulletCount = countBullets(document);
   const entryCount = countEntries(document);
+  const groupCount = countGroups(document);
 
   if (
     options.enforceTarget &&
@@ -284,6 +315,12 @@ export async function fitToTarget(options: {
   if (options.enforceTarget && entryCount > entryBudget(options.pageTarget)) {
     trimWarnings.push(
       `This CV still prints ${entryCount} rows; a ${options.pageTarget}-page target reads better at ${entryBudget(options.pageTarget)} or fewer. Drop the least relevant before sending.`,
+    );
+  }
+
+  if (options.enforceTarget && groupCount > groupBudget(options.pageTarget)) {
+    trimWarnings.push(
+      `This CV still prints ${groupCount} grouped lists; a ${options.pageTarget}-page target reads better at ${groupBudget(options.pageTarget)} or fewer. Merge or drop the weakest line.`,
     );
   }
 

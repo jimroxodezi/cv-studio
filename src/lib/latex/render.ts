@@ -12,12 +12,23 @@ export type CvSection =
   | { id: string; title: string; kind: "groups"; groups: ProfileGroup[] }
   | { id: string; title: string; kind: "text"; text: string };
 
+/**
+ * User controls applied after generation. A pin protects a section or row from
+ * later AI trims and prompt edits; it is not printed. IDs come from the
+ * structured document, which the renderer already uses.
+ */
+export type CvPins = {
+  sectionIds: string[];
+  entryIds: string[];
+};
+
 export type CvDocument = {
   identity: Identity;
   summary: string;
   /** Printed under the name only when there is no summary to lead with. */
   headline?: string;
   sections: CvSection[];
+  pins?: CvPins;
 };
 
 const ESCAPES: Record<string, string> = {

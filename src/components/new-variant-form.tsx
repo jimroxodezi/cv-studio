@@ -22,19 +22,22 @@ export function NewVariantForm({ disabled }: { disabled?: boolean }) {
         body: JSON.stringify({ name, track: track.trim() || "general" }),
       });
       const data = (await response.json()) as { variant?: { id: string }; error?: string };
-      if (!response.ok || !data.variant) throw new Error(data.error || "Could not create the variant.");
+      if (!response.ok || !data.variant) throw new Error(data.error || "Could not create the angle.");
       router.push(`/variants/${data.variant.id}`);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create the variant.");
+      setError(err instanceof Error ? err.message : "Could not create the angle.");
       setBusy(false);
     }
   }
 
   return (
     <Card className="p-6">
-      <h2 className="font-serif text-xl font-bold">New variant</h2>
-      <p className="hint mb-4">A variant is a saved selection of your memory with its own angle.</p>
+      <h2 className="font-serif text-xl font-bold">Create an angle manually</h2>
+      <p className="hint mb-4">
+        Optional. Angles are hints, not filters: tailoring still reads the full memory. Most people
+        should save an angle from a tailored CV instead.
+      </p>
       <form onSubmit={submit} className="space-y-4">
         <Field label="Name">
           <input className="input" required value={name} onChange={(e) => setName(e.target.value)} placeholder="Hospital / clinical" />

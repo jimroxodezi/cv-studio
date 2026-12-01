@@ -37,8 +37,10 @@ function indexProfile(profile: ProfileData): SectionIndex {
 export async function tailorCv(options: {
   user: UserRow;
   profile: ProfileData;
-  variant: VariantData;
+  /** Optional saved angle. A hint, never a filter on the memory. */
+  variant: VariantData | null;
   job: { company: string; role: string; description: string; notes: string };
+  pageTarget: number;
 }): Promise<{ result: TailorResult; warnings: string[]; model: string }> {
   const config = resolveProvider(options.user);
   await assertGenerationQuota(options.user.id, config.usedServerKey);
@@ -46,7 +48,7 @@ export async function tailorCv(options: {
   const result = await completeJson({
     config,
     system: SYSTEM_PROMPT,
-    user: tailorPrompt(options.profile, options.variant, options.job),
+    user: tailorPrompt(options.profile, options.variant, options.job, options.pageTarget),
     maxTokens: 6000,
     validate: (value) => tailorResultSchema.parse(value),
   });
@@ -83,27 +85,34 @@ export async function tailorCv(options: {
 
   if (!result.document.entries.length && !result.document.groups.length && !result.document.texts.length) {
     // Never return a blank CV because the model was over-eager. Fall back to the
-    // entries the variant already selected, with their original bullets.
-    const selected = new Set(options.variant.entryIds);
-    const fallbackEntries = options.profile.sections.flatMap((section) =>
-      section.kind === "entries"
-        ? section.entries
-            .filter((entry) => selected.has(entry.id))
-            .slice(0, 4)
-            .map((entry) => ({
-              entryId: entry.id,
-              bullets: entry.bullets.slice(0, 5).map((bullet) => ({
-                text: bullet.text,
-                sourceBulletIds: [bullet.id],
-              })),
-            }))
-        : [],
+    // saved angle's rows when there is one, otherwise to the strongest handful
+    // of rows in the full memory, with their original bullets.
+    const knownIds = new Set(
+      options.profile.sections.flatMap((section) =>
+        section.kind === "entries" ? section.entries.map((entry) => entry.id) : [],
+      ),
     );
+    // A stale angle must not turn the fallback into an empty CV.
+    const priorRows = new Set((options.variant?.entryIds ?? []).filter((id) => knownIds.has(id)));
+    const fallbackEntries = options.profile.sections.flatMap((section) => {
+      if (section.kind !== "entries") return [];
+      const rows = priorRows.size
+        ? section.entries.filter((entry) => priorRows.has(entry.id))
+        : section.entries;
+      return rows.slice(0, 4).map((entry) => ({
+        entryId: entry.id,
+        bullets: entry.bullets.slice(0, 5).map((bullet) => ({
+          text: bullet.text,
+          sourceBulletIds: [bullet.id],
+        })),
+      }));
+    });
 
     if (fallbackEntries.length) {
       result.document.entries = fallbackEntries;
       if (!result.document.sectionOrder.length) {
-        result.document.sectionOrder = [...index.sections];
+        const priorSections = (options.variant?.sectionIds ?? []).filter((id) => index.sections.has(id));
+        result.document.sectionOrder = priorSections.length ? priorSections : [...index.sections];
       }
       result.gaps.push("The model returned no entries; the base bullets were kept as a fallback.");
     }

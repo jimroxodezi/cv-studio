@@ -75,6 +75,36 @@ function baseUrlFor(provider: ProviderId): string {
   return "https://api.openai.com/v1";
 }
 
+/**
+ * A provider call that never returns makes the whole UI look hung. Cap each
+ * request well below the route budget; the user can retry, and the fit loop has
+ * its own wall-clock budget. Configurable for unusually slow providers.
+ */
+const PROVIDER_TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS || "90000");
+
+function providerTimeout(): AbortSignal {
+  return AbortSignal.timeout(PROVIDER_TIMEOUT_MS);
+}
+
+function providerFetchFailure(err: unknown): never {
+  if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+    throw new UserError(
+      "The AI provider took too long to respond. Try again, or switch models in Settings.",
+      504,
+    );
+  }
+  throw err;
+}
+
+async function rejectBadKey(response: Response): Promise<void> {
+  if (response.status !== 401 && response.status !== 403) return;
+  const detail = await response.text();
+  throw new UserError(
+    `The AI provider rejected your API key (${response.status}). Update it in Settings, or clear it to use the server key.${detail ? ` ${detail.slice(0, 200)}` : ""}`,
+    502,
+  );
+}
+
 function parseJson(text: string): unknown {
   const cleaned = text.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
   const start = cleaned.indexOf("{");
@@ -110,23 +140,35 @@ async function openAiCompatible(
     headers["x-title"] = "CV Studio";
   }
 
-  let response = await fetch(`${config.baseUrl}/chat/completions`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(120_000),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${config.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal: providerTimeout(),
+    });
+  } catch (err) {
+    providerFetchFailure(err);
+  }
+
+  await rejectBadKey(response);
 
   if (!response.ok && jsonMode) {
     const detail = await response.text();
     if (/response_format|json mode/i.test(detail)) {
       delete body.response_format;
-      response = await fetch(`${config.baseUrl}/chat/completions`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(120_000),
-      });
+      try {
+        response = await fetch(`${config.baseUrl}/chat/completions`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+          signal: providerTimeout(),
+        });
+      } catch (err) {
+        providerFetchFailure(err);
+      }
+      await rejectBadKey(response);
     } else {
       throw new UserError(`AI provider error (${response.status}): ${detail.slice(0, 300)}`, 502);
     }
@@ -151,22 +193,29 @@ async function anthropic(
   user: string,
   maxTokens: number,
 ): Promise<string> {
-  const response = await fetch(`${config.baseUrl}/messages`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": config.apiKey,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: config.model,
-      system: `${system}\n\nReturn only a JSON object. No prose, no markdown fences.`,
-      messages: [{ role: "user", content: user }],
-      temperature: 0.2,
-      max_tokens: maxTokens,
-    }),
-    signal: AbortSignal.timeout(120_000),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${config.baseUrl}/messages`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": config.apiKey,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({
+        model: config.model,
+        system: `${system}\n\nReturn only a JSON object. No prose, no markdown fences.`,
+        messages: [{ role: "user", content: user }],
+        temperature: 0.2,
+        max_tokens: maxTokens,
+      }),
+      signal: providerTimeout(),
+    });
+  } catch (err) {
+    providerFetchFailure(err);
+  }
+
+  await rejectBadKey(response);
 
   if (!response.ok) {
     const detail = await response.text();
